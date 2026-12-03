@@ -24,10 +24,11 @@ type Profile interface {
 	// start argument with a newline. It returns nil for an empty guide.
 	GuideArgs(guide string) []string
 	// Deliver hands text to the harness in pane through the native message
-	// path of the harness. It never types into the pane. It fails with the
-	// cause and the fix when the native path is not available. It logs each
-	// herdr call and external process to logger.
-	Deliver(ctx context.Context, paneID, text string, logger *slog.Logger) error
+	// path of the harness. It never types into the pane. sender is the record
+	// name of the sender with no parent mark, or "unregistered". It fails with
+	// the cause and the fix when the native path is not available. It logs
+	// each herdr call and external process to logger.
+	Deliver(ctx context.Context, paneID, sender, text string, logger *slog.Logger) error
 	// InboxArgs writes the files that the native message path needs below
 	// home and returns its start arguments. It returns nil when the harness
 	// needs none.

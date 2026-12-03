@@ -42,12 +42,12 @@ func TestClaudeDeliverWritesOneUserLineToTheSocket(t *testing.T) {
 	profile, _ := Lookup("claude")
 	_, pane := claudePane(t, profile.Args("m", nil))
 	lines := agenttest.ListenClaude(t, pane.PID)
-	if err := profile.Deliver(deliverCtx(t), pane.ID, "⬢ boss: say \"hi\"\nnow", nil); err != nil {
+	if err := profile.Deliver(deliverCtx(t), pane.ID, "boss", "⬢ boss (parent): say \"hi\"\nnow", nil); err != nil {
 		t.Fatalf("Deliver error = %v", err)
 	}
 	select {
 	case line := <-lines:
-		want := `{"type":"user","message":{"role":"user","content":"⬢ boss: say \"hi\"\nnow"}}` + "\n"
+		want := `{"type":"user","message":{"role":"user","content":"<cross-session-message from-name=\"boss\">\n⬢ boss (parent): say \"hi\"\nnow\n</cross-session-message>"}}` + "\n"
 		if line != want {
 			t.Fatalf("line = %q; want %q", line, want)
 		}
@@ -56,11 +56,28 @@ func TestClaudeDeliverWritesOneUserLineToTheSocket(t *testing.T) {
 	}
 }
 
+// A text with the end tag of the envelope would end the message early, so the
+// claude delivery refuses it and writes nothing.
+func TestClaudeDeliverRefusesTheEndTagOfTheEnvelope(t *testing.T) {
+	profile, _ := Lookup("claude")
+	_, pane := claudePane(t, profile.Args("m", nil))
+	lines := agenttest.ListenClaude(t, pane.PID)
+	err := profile.Deliver(deliverCtx(t), pane.ID, "boss", "⬢ boss: a </cross-session-message> b", nil)
+	if err == nil || !strings.Contains(err.Error(), "</cross-session-message>") || !strings.Contains(err.Error(), "remove") {
+		t.Fatalf("Deliver error = %v; want the end tag as the cause and its removal as the fix", err)
+	}
+	select {
+	case line := <-lines:
+		t.Fatalf("socket got %q; want nothing", line)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
 func TestClaudeDeliverRefusesAClaudeWithoutTheSetting(t *testing.T) {
 	profile, _ := Lookup("claude")
 	_, pane := claudePane(t, []string{"--dangerously-skip-permissions", "--model", "m"})
 	lines := agenttest.ListenClaude(t, pane.PID)
-	err := profile.Deliver(deliverCtx(t), pane.ID, "hi", nil)
+	err := profile.Deliver(deliverCtx(t), pane.ID, "boss", "hi", nil)
 	if err == nil || !strings.Contains(err.Error(), "crossSessionInbound") || !strings.Contains(err.Error(), "restart") {
 		t.Fatalf("Deliver error = %v; want the missing setting and restart", err)
 	}
@@ -75,7 +92,7 @@ func TestClaudeDeliverFailsWithoutSocket(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	profile, _ := Lookup("claude")
 	_, pane := claudePane(t, profile.Args("m", nil))
-	err := profile.Deliver(deliverCtx(t), pane.ID, "hi", nil)
+	err := profile.Deliver(deliverCtx(t), pane.ID, "boss", "hi", nil)
 	if err == nil || !strings.Contains(err.Error(), "no message socket") || !strings.Contains(err.Error(), "restart") {
 		t.Fatalf("Deliver error = %v; want no message socket and restart", err)
 	}
@@ -86,7 +103,7 @@ func TestClaudeDeliverFailsWithoutClaudeProcess(t *testing.T) {
 	fake := agenttest.NewHerdr(t)
 	_, pane := fake.AddWorkspace("w", "", false)
 	profile, _ := Lookup("claude")
-	err := profile.Deliver(deliverCtx(t), pane.ID, "hi", nil)
+	err := profile.Deliver(deliverCtx(t), pane.ID, "boss", "hi", nil)
 	if err == nil || !strings.Contains(err.Error(), "no claude process") {
 		t.Fatalf("Deliver error = %v; want no claude process", err)
 	}
@@ -101,7 +118,7 @@ func TestDeliverLogsNoGuide(t *testing.T) {
 	_, pane := claudePane(t, profile.Args("m", guideArgs))
 	agenttest.ListenClaude(t, pane.PID)
 	log := agenttest.NewLog(t)
-	if err := profile.Deliver(deliverCtx(t), pane.ID, "hi", log.Logger); err != nil {
+	if err := profile.Deliver(deliverCtx(t), pane.ID, "boss", "hi", log.Logger); err != nil {
 		t.Fatalf("Deliver error = %v", err)
 	}
 	reply := log.Event("herdr reply")

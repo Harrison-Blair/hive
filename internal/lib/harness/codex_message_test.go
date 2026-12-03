@@ -52,7 +52,7 @@ func TestCodexDeliverQueuesTheMessageOnTheThread(t *testing.T) {
 	calls := fakeCodex(t, "Queued message", 0)
 	fake, paneID := codexPane(t, "01a18ed7-6603-7fc1-9d78-2a5e693e23fb")
 	profile, _ := Lookup("codex")
-	if err := profile.Deliver(deliverCtx(t), paneID, "⬢ boss: say \"hi\"\nnow", nil); err != nil {
+	if err := profile.Deliver(deliverCtx(t), paneID, "boss", "⬢ boss: say \"hi\"\nnow", nil); err != nil {
 		t.Fatalf("Deliver error = %v", err)
 	}
 	want := []string{"queue", "--thread", "01a18ed7-6603-7fc1-9d78-2a5e693e23fb", "--message", "⬢ boss: say \"hi\"\nnow"}
@@ -70,7 +70,7 @@ func TestCodexDeliverFailsWithoutSession(t *testing.T) {
 	calls := fakeCodex(t, "Queued message", 0)
 	_, paneID := codexPane(t, "")
 	profile, _ := Lookup("codex")
-	err := profile.Deliver(deliverCtx(t), paneID, "hi", nil)
+	err := profile.Deliver(deliverCtx(t), paneID, "boss", "hi", nil)
 	if err == nil || !strings.Contains(err.Error(), "no session ID") || !strings.Contains(err.Error(), "first turn") {
 		t.Fatalf("Deliver error = %v; want no session ID and the fix", err)
 	}
@@ -83,7 +83,7 @@ func TestCodexDeliverReportsAFailedQueue(t *testing.T) {
 	fakeCodex(t, "no rollout found for thread id", 1)
 	_, paneID := codexPane(t, "01a18ed7-6603-7fc1-9d78-2a5e693e23fb")
 	profile, _ := Lookup("codex")
-	err := profile.Deliver(deliverCtx(t), paneID, "hi", nil)
+	err := profile.Deliver(deliverCtx(t), paneID, "boss", "hi", nil)
 	if err == nil || !strings.Contains(err.Error(), "no rollout found") {
 		t.Fatalf("Deliver error = %v; want the codex error", err)
 	}
@@ -101,7 +101,7 @@ func TestCodexDeliverFailsWhenCodexQueueHangs(t *testing.T) {
 	_, paneID := codexPane(t, "01a18ed7-6603-7fc1-9d78-2a5e693e23fb")
 	profile, _ := Lookup("codex")
 	started := time.Now()
-	err := profile.Deliver(deliverCtx(t), paneID, "hi", nil)
+	err := profile.Deliver(deliverCtx(t), paneID, "boss", "hi", nil)
 	if err == nil || !strings.Contains(err.Error(), "did not finish within") {
 		t.Fatalf("Deliver error = %v; want a timeout", err)
 	}

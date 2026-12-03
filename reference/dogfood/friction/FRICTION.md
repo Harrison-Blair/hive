@@ -30,6 +30,7 @@ The entries from before the teardown are at the tag `pre-teardown`, below
 
 ## Resolved
 
+- [A hive message shows in full in a Claude pane](entries/resolved/claude-send-shows-in-full.md) — Claude Code shows a plain cross-session user message with its full text, a header, and a caution paragraph, so each hive agent send fills the pane of a Claude receiver
 - [Hive has no command to stop all agents](entries/resolved/no-stop-all-command.md) — hive agent stop takes one NAME, so the end of a session means one stop for each agent
 - [A restart can silently run a stale hive binary](entries/resolved/restart-runs-stale-binary.md) — Bare hive and agents run the hive on PATH, and nothing compares it with the home checkout
 - [Agents make scratch directories and workspaces in places the user did not approve](entries/resolved/agent-places-unapproved.md) — The guide had no rule for scratch files or agent places, so agents made ~/stenographer-acceptance and started agents there with --directory, each in its own top-level workspace

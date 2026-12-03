@@ -87,7 +87,7 @@ func (piProfile) InboxArgs(home string) ([]string, error) {
 
 // Deliver writes text as one JSON line {"text": TEXT} to the socket of the
 // hive-inbox extension of the Pi process in pane.
-func (p piProfile) Deliver(ctx context.Context, paneID, text string, logger *slog.Logger) error {
+func (p piProfile) Deliver(ctx context.Context, paneID, _, text string, logger *slog.Logger) error {
 	process, err := harnessProcess(ctx, p, paneID, logger)
 	if err != nil {
 		return err

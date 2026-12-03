@@ -70,7 +70,7 @@ func TestSendCLISendsTextFromCallerPane(t *testing.T) {
 	if status, out := execute(t, "send", "kid", "hi there"); status != 0 {
 		t.Fatalf("status %d, output %q", status, out)
 	}
-	want := `{"type":"user","message":{"role":"user","content":"⬢ boss: hi there"}}` + "\n"
+	want := `{"type":"user","message":{"role":"user","content":"<cross-session-message from-name=\"boss\">\n⬢ boss: hi there\n</cross-session-message>"}}` + "\n"
 	select {
 	case line := <-lines:
 		if line != want {
@@ -151,7 +151,7 @@ func TestSendCLIJSONNamesAnUnregisteredSender(t *testing.T) {
 	if envelope.Outcome != "ok" || envelope.Result.Name != "kid" || envelope.Result.Sender != "unregistered" {
 		t.Fatalf("envelope = %+v; want ok with the sender unregistered", envelope)
 	}
-	want := `{"type":"user","message":{"role":"user","content":"⬢ unregistered: hi"}}` + "\n"
+	want := `{"type":"user","message":{"role":"user","content":"<cross-session-message from-name=\"unregistered\">\n⬢ unregistered: hi\n</cross-session-message>"}}` + "\n"
 	select {
 	case line := <-lines:
 		if line != want {
