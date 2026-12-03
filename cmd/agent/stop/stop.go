@@ -16,9 +16,11 @@ func New() *cobra.Command {
 		Short: "stop an agent that has a hive record",
 		Args:  cobra.ExactArgs(1),
 	}
+	command.Flags().Bool("descendants", false, "stop what NAME started, not NAME")
 	command.RunE = func(cmd *cobra.Command, args []string) error {
+		descendants, _ := cmd.Flags().GetBool("descendants")
 		return common.Run(cmd, "agent stop", args[0], func(home string, logger *slog.Logger) (output.Envelope, string, error) {
-			envelope := agentstop.Run(cmd.Context(), home, agentstop.Options{Name: args[0], Logger: logger})
+			envelope := agentstop.Run(cmd.Context(), home, agentstop.Options{Name: args[0], Descendants: descendants, Logger: logger})
 			return envelope, agentstop.Text(envelope), nil
 		})
 	}
