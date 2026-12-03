@@ -64,7 +64,7 @@ func TestReadCLIPrintsThePaneTextAlone(t *testing.T) {
 func TestReadCLIPassesTheLines(t *testing.T) {
 	_, _, _ = setup(t, "1\n2\n3\n4\n5\n6\n7")
 	out, err := execute(t, "read", "kid", "--lines", "5")
-	if status(err) != 0 || out != "3\n4\n5\n6\n7" {
+	if status(err) != 0 || out != "3\n4\n5\n6\n7\n" {
 		t.Fatalf("status %d, output %q; want 0 and the last 5 lines", status(err), out)
 	}
 }

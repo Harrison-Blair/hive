@@ -97,10 +97,14 @@ func TestReadLogsNoPaneText(t *testing.T) {
 	}
 }
 
-func TestTextIsThePaneTextAlone(t *testing.T) {
-	envelope := output.Envelope{Outcome: output.OutcomeOK, Result: Result{Name: "kid", Pane: "w1:p2", Lines: 80, Text: "a\nmarker"}}
-	if got := Text(envelope); got != "a\nmarker" {
-		t.Fatalf("Text = %q; want the pane text alone", got)
+// The text output ends with one newline, so the shell prompt starts on its
+// own line. A pane text that ends with a newline gets no second one.
+func TestTextEndsWithOneNewline(t *testing.T) {
+	for text, want := range map[string]string{"a\nmarker": "a\nmarker\n", "a\nmarker\n": "a\nmarker\n"} {
+		envelope := output.Envelope{Outcome: output.OutcomeOK, Result: Result{Name: "kid", Pane: "w1:p2", Lines: 80, Text: text}}
+		if got := Text(envelope); got != want {
+			t.Fatalf("Text of %q = %q; want %q", text, got, want)
+		}
 	}
 	if got := Text(output.Failed("agent", "unknown agent: x")); got != "" {
 		t.Fatalf("Text of a failure = %q; want empty", got)

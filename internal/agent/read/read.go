@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/lib/herdr"
@@ -61,11 +62,15 @@ func run(ctx context.Context, home string, options Options, logger *slog.Logger)
 	return output.Envelope{Outcome: output.OutcomeOK, Phase: "complete", Effects: []output.Effect{}, Error: nil, Result: result}
 }
 
-// Text renders the pane text of one read and nothing else.
+// Text renders the pane text of one read, with one newline at the end when
+// the pane text has none.
 func Text(envelope output.Envelope) string {
 	result, ok := envelope.Result.(Result)
 	if !ok || envelope.Outcome != output.OutcomeOK {
 		return ""
 	}
-	return result.Text
+	if strings.HasSuffix(result.Text, "\n") {
+		return result.Text
+	}
+	return result.Text + "\n"
 }
