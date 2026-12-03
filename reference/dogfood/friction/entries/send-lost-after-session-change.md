@@ -35,11 +35,28 @@ The cause is not verified. The session change in the same PID is the only
 known event at the start of the loss. Claude Code 2.1.316 is newer than the
 2.1.314 that the delivery code was checked against.
 
+**Checks, 2026-12-02:** Two tests used Claude Code 2.1.335.
+- A scratch probe used Haiku 5.5 with Code Mode on. Baseline delivery, a send
+  after manual `/compact`, a send after `/clear`, and a send with `--wait`
+  each returned `ok`. Each marker appeared in the target pane. Manual
+  compaction kept the session ID. `/clear` changed the session ID while the
+  Claude PID and its inbox socket stayed the same. The agent described the
+  markers after `/clear`, but declined the requested one-word replies
+  because the sender was `unregistered`. The messages reached the session.
+- In a second test, the coordinator wrote to the inbox socket. It received
+  no response bytes during a 4 s read, but the message appeared in the
+  session. The socket gave no receipt in that test.
+
+Neither test reproduced the loss. No test exercised automatic compaction
+in a long session. The cause of the 2026-11-01 loss remains unknown.
+
+**Decision, 2026-12-02:** No feature now. The entry stays open.
+
 Workaround: tell each agent to write its full report to a file and send only
 the path. The coordinator watches for the file with a background loop, and
 does not depend on the message.
 
-Possible fixes, not decided:
+Possible fixes recorded on 2026-11-01:
 - After the write, hive checks that the session took the message, and
   reports `partial` or `failed` when it can't tell.
 - `hive agent send` keeps a copy of each message, so a lost message can be

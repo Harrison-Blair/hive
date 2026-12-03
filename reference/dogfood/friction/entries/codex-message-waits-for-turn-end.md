@@ -36,6 +36,15 @@ server protocol is marked experimental. To use this path, hive must manage an
 app server process for each Codex agent. Hive must also have a WebSocket
 client and a fallback for a turn that ends before the steer arrives.
 
+**Check, 2026-12-02:** A Codex CLI 0.172.0 agent started with the hive
+arguments ran `sleep 45; date +%T`. A ping sent at 18:48:59 EST during the
+sleep was not visible when the command returned at 18:49:39. The agent saw
+the ping at 18:49:47, after its turn ended. `codex queue --help` lists no
+steering option.
+
+**Decision, 2026-12-02:** The user keeps `codex queue`. Hive will build no
+delivery through the app server. The entry stays open.
+
 **Reproduction steps:**
 1. Spawn a Codex agent with a brief that runs `sleep 40` and then `date`.
 2. During the sleep, run `hive agent send NAME PING`.
