@@ -122,6 +122,8 @@ type drawer struct {
 	cw        int
 	cards     map[string]span
 	checkouts map[string]string
+	// inset narrows each list card after the minimum width: 2 in a box.
+	inset int
 }
 
 // box draws the border of a pod or of a group and its title.
@@ -142,9 +144,9 @@ func (d *drawer) card(n *Node, x, y, w int) {
 }
 
 // listWidth is the width of a list card at depth: 3 narrower than its parent
-// down to minCardWidth, and no narrower after depth 5.
+// down to minCardWidth, and no narrower after depth 5, then inset narrower.
 func (d *drawer) listWidth(depth int) int {
-	return max(minCardWidth, d.cw-cardInset*min(depth, 5))
+	return max(minCardWidth, d.cw-cardInset*min(depth, 5)) - d.inset
 }
 
 // listed draws u in list mode from row y, its card or box at depth ending in
@@ -162,7 +164,7 @@ func (d *drawer) listed(u *unit, end, depth, y int) {
 		d.card(u.card, x, y, end-x)
 	} else {
 		inner := *d
-		inner.cw -= 2
+		inner.inset += 2
 		top := y + 1
 		for _, m := range u.box {
 			inner.listed(m, end, depth, top)

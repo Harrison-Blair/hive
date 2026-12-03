@@ -276,10 +276,10 @@ func TestGroupsNeedTheSameTopDirectory(t *testing.T) {
 	}
 }
 
-// TestGroupsOfTheBrief checks the links of decision 2 on one pod: a root and
-// its one child on the same checkout are no group; two children of r on x
-// are one group with the child of one of them on x; the child of that
-// group on y is alone.
+// TestGroupsOfTheBrief checks the links of decision 2 on one pod: the roots
+// q and r are in no box, and neither is q1, the one child of q on the
+// checkout of q; the children a and b of r on x are one box with a1, the
+// child of a on x; a2, the child of a on y, is a card below the box.
 func TestGroupsOfTheBrief(t *testing.T) {
 	entries := []list.Entry{
 		entry("r", "", "idle", "pi", "m", 0),
@@ -289,18 +289,38 @@ func TestGroupsOfTheBrief(t *testing.T) {
 	}
 	x, y := [2]string{"x", "/x"}, [2]string{"y", "/y"}
 	_, tops := checkoutsOf(map[string][2]string{"r": x, "a": x, "b": x, "a1": x, "a2": y, "q": x, "q1": x})
-	var names []string
-	for _, p := range Pods(entries) {
-		for _, n := range p.Order(tops) {
-			names = append(names, n.Entry.Name)
+	pods := Pods(entries)
+	if len(pods) != 1 {
+		t.Fatalf("%d pods; want the home pod", len(pods))
+	}
+	// shape writes a card as its name and the units below it in
+	// parentheses, and a box as box[...] with its members.
+	var shape func([]*unit) string
+	shape = func(units []*unit) string {
+		var parts []string
+		for _, u := range units {
+			s := ""
+			if u.card != nil {
+				s = u.card.Entry.Name
+			} else {
+				s = "box[" + shape(u.box) + "]"
+			}
+			if len(u.below) > 0 {
+				s += "(" + shape(u.below) + ")"
+			}
+			parts = append(parts, s)
 		}
+		return strings.Join(parts, " ")
+	}
+	if got, want := shape(pods[0].units(tops)), "q(q1) r(box[a(a1) b](a2))"; got != want {
+		t.Fatalf("units = %s; want %s", got, want)
+	}
+	var names []string
+	for _, n := range pods[0].Order(tops) {
+		names = append(names, n.Entry.Name)
 	}
 	if got := strings.Join(names, ","); got != "q,q1,r,a,a1,b,a2" {
 		t.Fatalf("order = %s; want q,q1,r,a,a1,b,a2", got)
-	}
-	b := drawGroups(entries, map[string][2]string{"r": x, "a": x, "b": x, "a1": x, "a2": y, "q": x, "q1": x}, 400, true)
-	if n := strings.Count(stripped(b.lines), "╭─ x "); n != 1 {
-		t.Fatalf("board has %d boxes of x; want 1 (a, b, a1):\n%s", n, stripped(b.lines))
 	}
 }
 
@@ -355,4 +375,93 @@ func TestArrowsReachEachCardInABoxAndTheBoardScrolls(t *testing.T) {
 			t.Fatalf("list %v: enter shows no details of %s:\n%s", tc.list, m.selected, text)
 		}
 	}
+}
+
+// TestListBoxCardsStayInsideTheBoxAtTheMinimumWidth draws a box in list mode
+// where the cards of its depth have the minimum width of 16: at 20 columns
+// below the root r, and at 30 columns below the chain n1, n2, n3. The cards
+// in the box are 14 wide, 2 columns inside the left edge of the box.
+func TestListBoxCardsStayInsideTheBoxAtTheMinimumWidth(t *testing.T) {
+	x := [2]string{"x", "/x"}
+	t.Run("20 columns", func(t *testing.T) {
+		entries := []list.Entry{
+			entry("r", "", "idle", "pi", "m", 0),
+			entry("a", "r", "idle", "pi", "m", 0), entry("b", "r", "idle", "pi", "m", 0),
+		}
+		groups := map[string][2]string{"r": onMain, "a": x, "b": x}
+		wantPicture(t, drawGroups(entries, groups, 20, false),
+			"╭─ home ─────────────╮",
+			"│  ╭──────────────╮  │",
+			"│  │ ○ r          │  │",
+			"│  │ main         │  │",
+			"│  │ pi · m       │  │",
+			"│  ╰──────────────╯  │",
+			"│                    │",
+			"│  ╭─ x ────────────╮│",
+			"│  │ ╭────────────╮ ││",
+			"│  │ │ ○ a        │ ││",
+			"│  │ │ x          │ ││",
+			"│  │ │ pi · m     │ ││",
+			"│  │ ╰────────────╯ ││",
+			"│  │                ││",
+			"│  │ ╭────────────╮ ││",
+			"│  │ │ ○ b        │ ││",
+			"│  │ │ x          │ ││",
+			"│  │ │ pi · m     │ ││",
+			"│  │ ╰────────────╯ ││",
+			"│  ╰────────────────╯│",
+			"╰────────────────────╯",
+		)
+	})
+	t.Run("30 columns", func(t *testing.T) {
+		entries := []list.Entry{
+			entry("r", "", "idle", "pi", "m", 0),
+			entry("n1", "r", "idle", "pi", "m", 0), entry("n2", "n1", "idle", "pi", "m", 0), entry("n3", "n2", "idle", "pi", "m", 0),
+			entry("a", "n3", "idle", "pi", "m", 0), entry("b", "n3", "idle", "pi", "m", 0),
+		}
+		groups := map[string][2]string{
+			"r": onMain, "n1": {"c1", "/c1"}, "n2": {"c2", "/c2"}, "n3": {"c3", "/c3"}, "a": x, "b": x,
+		}
+		wantPicture(t, drawGroups(entries, groups, 30, false),
+			"╭─ home ─────────────────────╮",
+			"│  ╭──────────────────────╮  │",
+			"│  │ ○ r                  │  │",
+			"│  │ main                 │  │",
+			"│  │ pi · m               │  │",
+			"│  ╰──────────────────────╯  │",
+			"│   │                        │",
+			"│   │ ╭───────────────────╮  │",
+			"│   │ │ ○ n1              │  │",
+			"│   ╰─│ c1                │  │",
+			"│     │ pi · m            │  │",
+			"│     ╰───────────────────╯  │",
+			"│      │                     │",
+			"│      │ ╭────────────────╮  │",
+			"│      │ │ ○ n2           │  │",
+			"│      ╰─│ c2             │  │",
+			"│        │ pi · m         │  │",
+			"│        ╰────────────────╯  │",
+			"│                            │",
+			"│          ╭──────────────╮  │",
+			"│          │ ○ n3         │  │",
+			"│          │ c3           │  │",
+			"│          │ pi · m       │  │",
+			"│          ╰──────────────╯  │",
+			"│                            │",
+			"│          ╭─ x ────────────╮│",
+			"│          │ ╭────────────╮ ││",
+			"│          │ │ ○ a        │ ││",
+			"│          │ │ x          │ ││",
+			"│          │ │ pi · m     │ ││",
+			"│          │ ╰────────────╯ ││",
+			"│          │                ││",
+			"│          │ ╭────────────╮ ││",
+			"│          │ │ ○ b        │ ││",
+			"│          │ │ x          │ ││",
+			"│          │ │ pi · m     │ ││",
+			"│          │ ╰────────────╯ ││",
+			"│          ╰────────────────╯│",
+			"╰────────────────────────────╯",
+		)
+	})
 }
