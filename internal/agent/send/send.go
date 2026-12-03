@@ -1,4 +1,5 @@
-// Package send sends one message to one agent by name.
+// Package send sends one message to one agent, or to each agent of a list, by
+// name.
 package send
 
 import (
@@ -41,6 +42,73 @@ type Result struct {
 	// "unregistered" for a caller pane with no record.
 	Sender string `json:"sender"`
 	Status string `json:"status"`
+}
+
+// Entry is the result of one delivery of a list send.
+type Entry struct {
+	Name    string `json:"name"`
+	Pane    string `json:"pane"`
+	Sender  string `json:"sender"`
+	Status  string `json:"status"`
+	Outcome string `json:"outcome"`
+	// Error is the message of a failed delivery, or nil.
+	Error any `json:"error"`
+}
+
+// RunList checks the text and the record of each name, and sends nothing when
+// a check fails. Then it runs one send for each name, in the order of names,
+// with options.Name ignored. Each send gets the label of its own target. The
+// outcome is ok when each send is ok, failed when each fails, and partial
+// otherwise. The result is one Entry for each name.
+func RunList(ctx context.Context, home string, names []string, options Options) output.Envelope {
+	logger := agent.Logger(options.Logger)
+	if strings.TrimSpace(options.Text) == "" {
+		return output.Failed("validate", "TEXT is empty")
+	}
+	records := make([]agent.Record, 0, len(names))
+	for _, name := range names {
+		record, err := agent.Load(home, name)
+		if errors.Is(err, agent.ErrNotFound) {
+			return output.Failed("agent", "unknown agent: "+name)
+		}
+		if err != nil {
+			return output.Failed("agent", err.Error())
+		}
+		records = append(records, record)
+	}
+	sender, err := agent.CallerName(home, options.CallerPane)
+	if err != nil {
+		return output.Failed("caller", err.Error())
+	}
+	if sender == "" {
+		sender = "unregistered"
+	}
+	entries := make([]Entry, 0, len(records))
+	effects := []output.Effect{}
+	var failures []string
+	for _, record := range records {
+		one := options
+		one.Name = record.Name
+		one.Logger = logger.With("target", record.Name)
+		envelope := Run(ctx, home, one)
+		entry := Entry{Name: record.Name, Pane: record.Pane, Sender: sender, Outcome: envelope.Outcome, Error: envelope.Error}
+		if result, ok := envelope.Result.(Result); ok {
+			entry.Status = result.Status
+		}
+		if envelope.Error != nil {
+			failures = append(failures, fmt.Sprint(envelope.Error))
+		}
+		entries = append(entries, entry)
+		effects = append(effects, envelope.Effects...)
+	}
+	switch len(failures) {
+	case 0:
+		return output.Envelope{Outcome: output.OutcomeOK, Phase: "complete", Effects: effects, Error: nil, Result: entries}
+	case len(entries):
+		return output.Envelope{Outcome: output.OutcomeFailed, Phase: "deliver", Effects: effects, Error: strings.Join(failures, "; "), Result: entries}
+	default:
+		return output.Envelope{Outcome: output.OutcomePartial, Phase: "deliver", Effects: effects, Error: strings.Join(failures, "; "), Result: entries}
+	}
 }
 
 // Run delivers "⬢ SENDER: TEXT" to the agent of the record Name through the
@@ -148,8 +216,18 @@ func waitStart(ctx context.Context, paneID string, logger *slog.Logger) (bool, e
 	return err == nil, err
 }
 
-// Text renders the result of one send.
+// Text renders the result of one send, or one line for each ok delivery of a
+// list send.
 func Text(envelope output.Envelope) string {
+	if entries, ok := envelope.Result.([]Entry); ok {
+		var text strings.Builder
+		for _, entry := range entries {
+			if entry.Outcome == output.OutcomeOK {
+				fmt.Fprintf(&text, "sent to %s (%s): %s\n", entry.Name, entry.Pane, entry.Status)
+			}
+		}
+		return text.String()
+	}
 	result, ok := envelope.Result.(Result)
 	if !ok || envelope.Outcome != output.OutcomeOK {
 		return ""

@@ -20,7 +20,7 @@ func TestRootGuideNamesEachCommandAndFlag(t *testing.T) {
 	}
 	text := stdout.String()
 	for _, command := range []string{
-		"hive agent list", "hive agent send NAME TEXT", "hive agent spawn", "hive agent stop NAME",
+		"hive agent list", "hive agent send NAME[,NAME...] TEXT", "hive agent spawn", "hive agent stop NAME",
 		"hive", "hive agent", "hive agent graph", "hive guide", "hive version", "hive worktree",
 		"hive logs", "hive worktree create BRANCH", "hive worktree remove BRANCH",
 		"hive help [command]", "hive completion", "hive completion bash", "hive completion fish",
@@ -88,7 +88,7 @@ func TestRootGuideNamesEachCommandAndFlag(t *testing.T) {
 func TestStartupGuideIncludesCoreAndNotes(t *testing.T) {
 	text := common.StartupGuide(NewRootCmd())
 	for _, want := range []string{
-		"hive agent list: list the agent records", "hive agent send NAME TEXT: send a prompt",
+		"hive agent list: list the agent records", "hive agent send NAME[,NAME...] TEXT: send a prompt",
 		"hive agent spawn: start an agent", "hive agent stop NAME: stop an agent",
 		"--json bool: write JSON output", "--wait bool: wait until the agent is idle or done again",
 		"--base string: start commit of a new branch (default: HEAD)",
