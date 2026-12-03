@@ -82,14 +82,14 @@ func TestPodsGroupProjectCoordinatorsAndHome(t *testing.T) {
 		t.Fatalf("pod titles = %v; want api, hive, home", titles)
 	}
 	var hive []string
-	for _, n := range pods[1].Order() {
+	for _, n := range pods[1].Order(nil) {
 		hive = append(hive, n.Entry.Name)
 	}
 	if strings.Join(hive, ",") != "hive-coordinator,hive-reviewer,hive-worker,hive-worker-kid" {
 		t.Fatalf("hive pod order = %v", hive)
 	}
 	var home []string
-	for _, n := range pods[2].Order() {
+	for _, n := range pods[2].Order(nil) {
 		home = append(home, n.Entry.Name)
 	}
 	if strings.Join(home, ",") != "coordinator,loose" {
@@ -99,7 +99,7 @@ func TestPodsGroupProjectCoordinatorsAndHome(t *testing.T) {
 
 func TestPodsSurviveAParentCycle(t *testing.T) {
 	pods := Pods([]list.Entry{entry("a", "b", "idle", "pi", "m", 0), entry("b", "a", "idle", "pi", "m", 0)})
-	if len(pods) != 1 || len(pods[0].Order()) != 2 {
+	if len(pods) != 1 || len(pods[0].Order(nil)) != 2 {
 		t.Fatalf("pods = %+v; want one home pod with both agents", pods)
 	}
 }

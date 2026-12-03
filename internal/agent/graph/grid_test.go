@@ -57,7 +57,7 @@ func TestTreeDrawsTheExampleOfTheBrief(t *testing.T) {
 		"╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
 	}, "\n")
 	entries, ages, checkouts := briefPod()
-	b := drawBoard(Pods(entries), 132, ages, "", 0, checkouts, true)
+	b := drawBoard(Pods(entries), 132, ages, "", 0, checkouts, nil, true)
 	if got := stripped(b.lines); got != want {
 		t.Fatalf("tree =\n%s\nwant\n%s", got, want)
 	}
@@ -100,7 +100,7 @@ func TestListDrawsTheExampleOfTheBrief(t *testing.T) {
 		"╰─────────────────────────────────────╯",
 	}, "\n")
 	entries, ages, checkouts := briefPod()
-	b := drawBoard(Pods(entries), 132, ages, "", 0, checkouts, false)
+	b := drawBoard(Pods(entries), 132, ages, "", 0, checkouts, nil, false)
 	if got := stripped(b.lines); got != want {
 		t.Fatalf("list =\n%s\nwant\n%s", got, want)
 	}
@@ -149,7 +149,7 @@ func TestTreeCardsAndPodsAreOnTheTrackGrid(t *testing.T) {
 			"e": {3, 15}, "e1": {3, 21}, "e2": {43, 21},
 		}, [][3]int{{0, 0, 39}, {40, 0, 39}, {0, 7, 39}, {40, 7, 39}, {0, 14, 79}}},
 	} {
-		b := drawBoard(Pods(gridEntries()), tc.width, nil, "", 0, nil, true)
+		b := drawBoard(Pods(gridEntries()), tc.width, nil, "", 0, nil, nil, true)
 		for name, want := range tc.cards {
 			if s := b.cards[name]; s.left != want.left || s.top != want.top || s.width != 33 {
 				t.Errorf("width %d: span of %s = %+v; want left %d, top %d, width 33", tc.width, name, s, want.left, want.top)
@@ -169,7 +169,7 @@ func TestTreeCardsAndPodsAreOnTheTrackGrid(t *testing.T) {
 // column of its first child, and that the joins are as in section 1.2.
 func TestTreeParentIsOverItsFirstChild(t *testing.T) {
 	entries, ages, checkouts := briefPod()
-	b := drawBoard(Pods(entries), 200, ages, "", 0, checkouts, true)
+	b := drawBoard(Pods(entries), 200, ages, "", 0, checkouts, nil, true)
 	for parent, child := range map[string]string{"hive-coordinator": "docs-writer", "graph-builder": "graph-tester"} {
 		if p, c := b.cards[parent], b.cards[child]; p.left != c.left {
 			t.Errorf("%s at column %d; want the column %d of its first child %s", parent, p.left, c.left, child)
@@ -200,7 +200,7 @@ func TestListChildrenStepRightAndEndInOneColumn(t *testing.T) {
 		30:  {24, 21, 18, 16, 16, 16, 16, 16},
 		10:  {16, 16, 16, 16, 16, 16, 16, 16},
 	} {
-		b := drawBoard(Pods(entries), width, nil, "", 0, nil, false)
+		b := drawBoard(Pods(entries), width, nil, "", 0, nil, nil, false)
 		root := b.cards["d0"]
 		if root.left != 3 {
 			t.Errorf("width %d: root at column %d; want 3", width, root.left)
@@ -222,7 +222,7 @@ func TestListRailSkipsAChildLessThanThreeRight(t *testing.T) {
 	for i := 1; i < 5; i++ {
 		entries = append(entries, entry("d"+string(rune('0'+i)), "d"+string(rune('0'+i-1)), "idle", "pi", "m", 0))
 	}
-	b := drawBoard(Pods(entries), 30, nil, "", 0, nil, false)
+	b := drawBoard(Pods(entries), 30, nil, "", 0, nil, nil, false)
 	rows := strings.Split(stripped(b.lines), "\n")
 	for name, tick := range map[string]bool{"d1": true, "d2": true, "d3": false, "d4": false} {
 		s := b.cards[name]

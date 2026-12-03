@@ -62,7 +62,7 @@ func TestTreeDrawsSiblingsInOneRowUnderTheFirstChild(t *testing.T) {
 	lines = append(lines, card(42, top, name("w"), blank, sub, bottom)...)
 	lines = append(lines, "╰"+strings.Repeat("─", 77)+"╯")
 	want := strings.Join(lines, "\n")
-	b := drawBoard(Pods(smallTree()), 38, nil, "", 0, nil, true)
+	b := drawBoard(Pods(smallTree()), 38, nil, "", 0, nil, nil, true)
 	if got := stripped(b.lines); got != want {
 		t.Fatalf("tree =\n%s\nwant\n%s", got, want)
 	}
@@ -76,7 +76,7 @@ func TestTreeDrawsSiblingsInOneRowUnderTheFirstChild(t *testing.T) {
 func TestTreeJoinsOfTheSelectedAndOfAWorkingParent(t *testing.T) {
 	entries := smallTree()
 	entries[1].Status = "working"
-	b := drawBoard(Pods(entries), 38, nil, "c", 0, nil, true)
+	b := drawBoard(Pods(entries), 38, nil, "c", 0, nil, nil, true)
 	if row := b.lines[5]; !strings.Contains(row, "\x1b["+style.Selected+"m┗"+strings.Repeat("━", 31)+"┛") {
 		t.Errorf("selected parent bottom = %q; want a whole heavy edge in the selected style", row)
 	}
@@ -86,7 +86,7 @@ func TestTreeJoinsOfTheSelectedAndOfAWorkingParent(t *testing.T) {
 	if row := b.lines[11]; !strings.Contains(row, "\x1b["+style.Working+"m╰"+strings.Repeat("─", 31)+"╯") {
 		t.Errorf("working parent bottom = %q; want a whole edge in the working style", row)
 	}
-	b = drawBoard(Pods(entries), 38, nil, "b", 0, nil, true)
+	b = drawBoard(Pods(entries), 38, nil, "b", 0, nil, nil, true)
 	if row := ansi.Strip(b.lines[7]); !strings.Contains(row, "┏"+strings.Repeat("━", 31)+"┓") {
 		t.Errorf("selected child top = %q; want a whole heavy edge", row)
 	}
@@ -95,7 +95,7 @@ func TestTreeJoinsOfTheSelectedAndOfAWorkingParent(t *testing.T) {
 func TestTreeCardsKeepFullWidth(t *testing.T) {
 	// smallTree has two leaves, so its pod is two tracks: 79 columns.
 	for _, width := range []int{120, 79, 78, 38, 20, 1} {
-		b := drawBoard(Pods(smallTree()), width, nil, "", 0, nil, true)
+		b := drawBoard(Pods(smallTree()), width, nil, "", 0, nil, nil, true)
 		if got := b.cards["w"].width; got != 33 {
 			t.Errorf("width %d: card width = %d; want 33", width, got)
 		}
@@ -109,7 +109,7 @@ func TestTreeCardsKeepFullWidth(t *testing.T) {
 // min(33, max(16, W - 6)), and w at depth 2, 6 narrower down to 16.
 func TestListCardWidthFollowsTheScreenAndTheDepth(t *testing.T) {
 	for width, want := range map[int][2]int{72: {33, 27}, 38: {32, 26}, 20: {16, 16}, 1: {16, 16}} {
-		b := drawBoard(Pods(smallTree()), width, nil, "", 0, nil, false)
+		b := drawBoard(Pods(smallTree()), width, nil, "", 0, nil, nil, false)
 		if got := [2]int{b.cards["c"].width, b.cards["w"].width}; got != want {
 			t.Errorf("width %d: list card widths of c and w = %v; want %v", width, got, want)
 		}
@@ -312,7 +312,7 @@ func TestJoinsLeaveTheCardBordersWhole(t *testing.T) {
 	entries[1].Status = "working"
 	for _, tree := range []bool{true, false} {
 		for _, selected := range []string{"c", "a", "b", "w"} {
-			b := drawBoard(Pods(entries), 38, nil, selected, 0, nil, tree)
+			b := drawBoard(Pods(entries), 38, nil, selected, 0, nil, nil, tree)
 			rows := make([][]canvas.Cell, len(b.lines))
 			for i, line := range b.lines {
 				rows[i] = parseCells(line)

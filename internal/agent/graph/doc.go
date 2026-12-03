@@ -7,21 +7,30 @@
 //
 // The cards and the pods are on a grid of tracks, one card column each, 40
 // cells apart. A row of pods holds as many tracks as fit the screen width.
-// The graph opens in tree mode: each subtree takes one track for each leaf,
-// each parent card is over its first child, and the cards of one depth share
-// a row. g switches to list mode, where a pod is one track and each child is
-// 3 cells right of its parent and ends in the same column, and back. The
-// board scrolls down and sideways to keep the selected card on the screen.
+// A box with the branch as its title holds the agents of one group: the
+// children of one parent in one checkout top directory, and each agent that
+// a member started in that checkout. A root, or a group of one agent, gets
+// no box. The children of a parent are units, a box or a single card, in name
+// order of their first agent. The graph opens in tree mode: each unit takes
+// one track for each leaf, each parent card is over its first unit, a card
+// beside a box is in the row of the cards of the box, and an agent that a
+// member of a box started in another checkout is below the box. g switches
+// to list mode, where a pod is one track, each child is 3 cells right of its
+// parent and ends in the same column, and a box holds the cards of its group
+// one below the other, and back. The board scrolls down and sideways to keep
+// the selected card on the screen.
 // The footer shows the legend and the keys on one row when both fit, else on
 // two rows.
 //
-//   - pods.go groups the entries into pods of card trees.
+//   - pods.go groups the entries into pods of card trees, and the children
+//     of each parent into units: boxes of one checkout and single cards.
 //   - card.go draws one card on a canvas: glyphs and spinner frames.
-//   - checkout.go reads the Git state of an agent's start directory.
+//   - checkout.go reads the Git state and the top directory of the checkout
+//     of an agent's start directory.
 //   - layout.go puts the pods on the tracks of rows that fit the width and
-//     draws the stepped lists of list mode.
-//   - tree.go draws the tidy trees of tree mode and moves the selection
-//     across the screen in tree mode.
+//     draws the stepped lists and boxes of list mode.
+//   - tree.go draws the tidy trees and boxes of tree mode and moves the
+//     selection across the screen in tree mode.
 //   - model.go is the Bubble Tea model: keys, mode, scroll, refresh, clock,
 //     spinner, header, footer, and the time of each agent in its current
 //     state.
