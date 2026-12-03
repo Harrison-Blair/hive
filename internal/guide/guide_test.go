@@ -52,7 +52,7 @@ func TestNotesCoverTheNineItems(t *testing.T) {
 	notes := Notes()
 	for _, phrase := range []string{
 		"## Usage notes",
-		"hive agent list",
+		"Your name is the hive record of your pane (HERDR_PANE_ID).\n",
 		"`⬢ SENDER: TEXT`",
 		"Hive adds `(parent)` after SENDER when SENDER started you.",
 		"The user directs all work through the coordinator.",
@@ -69,14 +69,14 @@ func TestNotesCoverTheNineItems(t *testing.T) {
 		"closes only the pane",
 		"`hive worktree remove B`",
 		"`ok`, `partial`, or `failed`",
-		"status 2",
+		"The exit status is 0 only on success.\n",
 		"`hive logs --agent NAME`",
 	} {
 		if !strings.Contains(notes, phrase) {
 			t.Errorf("Notes() has no %q", phrase)
 		}
 	}
-	hiveOnly := "\n2. Hive only. Start each agent with `hive agent spawn`. Message each agent with `hive agent send`. Do not use a subagent, team, or message tool of your harness. Use one only when the user or your spawn brief tells you to.\n3. Message authority. "
+	hiveOnly := "\n2. Hive only. Start each agent with `hive agent spawn`. Message each agent with `hive agent send`. Use a subagent, team, or message tool of your harness only when the user or your spawn brief tells you to.\n3. Message authority. "
 	if !strings.Contains(notes, hiveOnly) {
 		t.Errorf("Notes() has no note 2 %q before note 3", hiveOnly)
 	}

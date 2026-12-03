@@ -90,6 +90,7 @@ func TestStartupGuideIncludesCoreAndNotes(t *testing.T) {
 	for _, want := range []string{
 		"hive agent list: list the agent records", "hive agent send NAME[,NAME...] TEXT: send a prompt",
 		"hive agent spawn: start an agent", "hive agent stop NAME: stop an agent",
+		"hive agent read NAME: print the last terminal lines of an agent", "--lines int=80: at most 1000",
 		"--json bool: write JSON output", "--wait bool: wait until the agent is idle or done again",
 		"--base string: start commit of a new branch (default: HEAD)",
 		"--branch string: start in the checkout of the branch; make one if none",

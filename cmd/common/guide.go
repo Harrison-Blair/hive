@@ -27,10 +27,10 @@ func Guide(root *cobra.Command) string {
 	return guide.Render(commands, guideFlags(root.PersistentFlags()))
 }
 
-// StartupGuide renders the four most-used agent commands and usage notes.
+// StartupGuide renders the five most-used agent commands and usage notes.
 func StartupGuide(root *cobra.Command) string {
 	var commands []guide.Command
-	for _, name := range []string{"list", "send", "spawn", "stop"} {
+	for _, name := range []string{"list", "read", "send", "spawn", "stop"} {
 		command, _, err := root.Find([]string{"agent", name})
 		if err != nil || command.Name() != name {
 			panic("missing agent command: " + name)

@@ -56,6 +56,9 @@ type Pane struct {
 	Session string
 	// PID is the process ID that pane.process_info gives for the agent.
 	PID int
+	// Output is the terminal text that pane.read gives. A read gives its
+	// last lines.
+	Output string
 	// ready is true when herdr reports interactive_ready for the agent.
 	ready bool
 	// pending counts the agent.get calls that still see the launch.
@@ -171,6 +174,13 @@ func (h *Herdr) SetSession(paneID, session string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.pane(paneID).Session = session
+}
+
+// SetOutput sets the terminal text that pane.read gives for one pane.
+func (h *Herdr) SetOutput(paneID, output string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pane(paneID).Output = output
 }
 
 // ClosePane removes one pane, as a user who closes it by hand.
@@ -499,6 +509,21 @@ func (h *Herdr) dispatch(method string, params map[string]any) (any, *serverErro
 		}
 		return map[string]any{"type": "pane_process_info", "process_info": map[string]any{
 			"pane_id": pane.ID, "shell_pid": pane.PID - 1, "foreground_process_group_id": pane.PID, "foreground_processes": processes,
+		}}, nil
+	case "pane.read":
+		pane, failed := paneOf()
+		if failed != nil {
+			return nil, failed
+		}
+		lines := strings.Split(pane.Output, "\n")
+		limit, _ := params["lines"].(float64)
+		truncated := len(lines) > int(limit)
+		if truncated {
+			lines = lines[len(lines)-int(limit):]
+		}
+		return map[string]any{"type": "pane_read", "read": map[string]any{
+			"pane_id": pane.ID, "workspace_id": pane.WorkspaceID, "tab_id": pane.TabID, "source": text("source"),
+			"format": text("format"), "text": strings.Join(lines, "\n"), "revision": 0, "truncated": truncated,
 		}}, nil
 	case "pane.close":
 		if _, failed := paneOf(); failed != nil {
