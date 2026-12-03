@@ -1,11 +1,16 @@
 package send
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,4 +212,192 @@ func TestSendCLILogsTheLevelOfTheOutcome(t *testing.T) {
 			t.Fatal("no agent send event")
 		})
 	}
+}
+
+// usageError runs args and returns the usage error message, or fails.
+func usageError(t *testing.T, args ...string) string {
+	t.Helper()
+	root := &cobra.Command{Use: "hive", SilenceUsage: true, SilenceErrors: true}
+	root.PersistentFlags().Bool("json", false, "")
+	root.AddCommand(New())
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	root.SetArgs(args)
+	var usage *common.UsageError
+	if err := root.Execute(); !errors.As(err, &usage) {
+		t.Fatalf("error = %v; want a usage error", err)
+	}
+	return usage.Message
+}
+
+func TestSendCLIRejectsABadNameList(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"empty last name", []string{"send", "kid,", "hi"}, "NAME list has an empty name"},
+		{"empty first name", []string{"send", ",kid", "hi"}, "NAME list has an empty name"},
+		{"empty middle name", []string{"send", "kid,,sis", "hi"}, "NAME list has an empty name"},
+		{"repeated name", []string{"send", "kid,sis,kid", "hi"}, "NAME list repeats kid"},
+		{"wait with a list", []string{"send", "--wait", "kid,sis", "hi"}, "--wait takes one NAME"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			fake := agenttest.NewHerdr(t)
+			home := agenttest.Home(t)
+			t.Setenv("HIVE_HOME", home)
+			t.Setenv("HERDR_PANE_ID", "")
+			fake.AddWorkspace("mine", "", false)
+			kid := fake.AddPane("w1", "")
+			lines := claudeAgent(t, fake, kid.ID)
+			if err := agent.Save(home, agent.Record{Name: "kid", Pane: kid.ID, Harness: "claude"}); err != nil {
+				t.Fatal(err)
+			}
+			if got := usageError(t, test.args...); got != test.want {
+				t.Fatalf("usage error = %q; want %q", got, test.want)
+			}
+			select {
+			case line := <-lines:
+				t.Fatalf("line = %q; want no delivery", line)
+			case <-time.After(200 * time.Millisecond):
+			}
+		})
+	}
+}
+
+// twoAgents saves the claude agents kid and sis and the caller boss. It
+// returns the home and the lines that reach the socket of kid.
+func twoAgents(t *testing.T) (string, <-chan string) {
+	t.Helper()
+	fake := agenttest.NewHerdr(t)
+	home := agenttest.Home(t)
+	t.Setenv("HIVE_HOME", home)
+	_, boss := fake.AddWorkspace("mine", "", false)
+	kid := fake.AddPane("w1", "")
+	sis := fake.AddPane("w1", "")
+	kidLines := claudeAgent(t, fake, kid.ID)
+	profile, err := harness.Lookup("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.StartAgent(sis.ID, "sis", "claude", "idle")
+	fake.SetArgs(sis.ID, profile.Args("m", nil))
+	listenBeside(t, sis.PID)
+	for _, record := range []agent.Record{{Name: "boss", Pane: boss.ID}, {Name: "kid", Pane: kid.ID, Harness: "claude"}, {Name: "sis", Pane: sis.ID, Harness: "claude"}} {
+		if err := agent.Save(home, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HERDR_PANE_ID", boss.ID)
+	return home, kidLines
+}
+
+func TestSendCLIJSONOfAListHasOneEntryPerName(t *testing.T) {
+	_, _ = twoAgents(t)
+	status, out := execute(t, "--json", "send", "sis,kid", "hi")
+	if status != 0 {
+		t.Fatalf("status %d, output %q", status, out)
+	}
+	var envelope struct {
+		Outcome string
+		Result  []map[string]any
+	}
+	if err := json.Unmarshal([]byte(out), &envelope); err != nil {
+		t.Fatalf("output is not JSON: %v; output %q", err, out)
+	}
+	if envelope.Outcome != "ok" || len(envelope.Result) != 2 {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	for i, name := range []string{"sis", "kid"} {
+		entry := envelope.Result[i]
+		keys := make([]string, 0, len(entry))
+		for key := range entry {
+			keys = append(keys, key)
+		}
+		slices.Sort(keys)
+		if !slices.Equal(keys, []string{"error", "name", "outcome", "pane", "sender", "status"}) {
+			t.Fatalf("entry %d keys = %q", i, keys)
+		}
+		if entry["name"] != name || entry["sender"] != "boss" || entry["outcome"] != "ok" || entry["error"] != nil {
+			t.Fatalf("entry %d = %v; want %s ok from boss", i, entry, name)
+		}
+	}
+}
+
+// Each delivery of a list logs agent messaged with the target of that
+// delivery.
+func TestSendCLILogsEachDeliveryOfAList(t *testing.T) {
+	home, _ := twoAgents(t)
+	if status, out := execute(t, "send", "kid,sis", "hi"); status != 0 {
+		t.Fatalf("status %d, output %q", status, out)
+	}
+	var messaged []any
+	requests := map[any]int{}
+	for _, event := range agenttest.CommandEvents(t, home, "agent send") {
+		switch event["msg"] {
+		case "agent messaged":
+			messaged = append(messaged, event["target"])
+		case "herdr request":
+			requests[event["target"]]++
+		case "command start", "command end":
+			if event["target"] != nil {
+				t.Fatalf("event %v has target %v; want none for a list", event["msg"], event["target"])
+			}
+		}
+	}
+	if !slices.Equal(messaged, []any{"kid", "sis"}) {
+		t.Fatalf("agent messaged targets = %v; want kid, sis", messaged)
+	}
+	if len(requests) != 2 || requests["kid"] == 0 || requests["sis"] == 0 {
+		t.Fatalf("herdr request targets = %v; want only kid and sis", requests)
+	}
+}
+
+// A list with an unknown name fails as one unknown name fails, and sends
+// nothing.
+func TestSendCLIListWithAnUnknownNameFails(t *testing.T) {
+	_, kidLines := twoAgents(t)
+	status, out := execute(t, "send", "kid,nope", "hi")
+	if status != 1 || !strings.Contains(out, "hive: unknown agent: nope") {
+		t.Fatalf("status %d, output %q; want 1 and the unknown agent", status, out)
+	}
+	select {
+	case line := <-kidLines:
+		t.Fatalf("line = %q; want no delivery to kid", line)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestSendCLITextOfAListHasOneLinePerDelivery(t *testing.T) {
+	_, _ = twoAgents(t)
+	status, out := execute(t, "send", "kid,sis", "hi")
+	if status != 0 || strings.Count(out, "sent to ") != 2 || !strings.Contains(out, "sent to kid (") || !strings.Contains(out, "sent to sis (") {
+		t.Fatalf("status %d, output %q; want one line per agent", status, out)
+	}
+}
+
+// listenBeside listens on the claude inbox socket of pid in the
+// XDG_RUNTIME_DIR that an earlier agenttest.ListenClaude set, so two agents of
+// one test share that directory.
+func listenBeside(t *testing.T, pid int) <-chan string {
+	t.Helper()
+	listener, err := net.Listen("unix", filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "cc-socks", strconv.Itoa(pid)+".sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	lines := make(chan string, 8)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			line, _ := bufio.NewReader(conn).ReadString('\n')
+			_ = conn.Close()
+			lines <- line
+		}
+	}()
+	return lines
 }

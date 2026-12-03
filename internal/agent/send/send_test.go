@@ -1,8 +1,14 @@
 package send
 
 import (
+	"bufio"
 	"context"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -294,5 +300,212 @@ func TestSendWaitOnABusyAgentIsPartial(t *testing.T) {
 	}
 	if result := envelope.Result.(Result); result.Status != "idle" {
 		t.Fatalf("result = %+v, want status idle", result)
+	}
+}
+
+// addClaude adds a claude agent with the record name and parent, and an
+// inbox socket. It returns its pane ID and the lines that reach the socket.
+func addClaude(t *testing.T, fake *agenttest.Herdr, home, name, parent string) (string, <-chan string) {
+	t.Helper()
+	pane := fake.AddPane("w1", "")
+	if err := agent.Save(home, agent.Record{Name: name, Pane: pane.ID, Parent: parent, Harness: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := harness.Lookup("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.StartAgent(pane.ID, name, "claude", "idle")
+	fake.SetArgs(pane.ID, profile.Args("m", nil))
+	return pane.ID, listenBeside(t, pane.PID)
+}
+
+// listenBeside listens on the claude inbox socket of pid in the
+// XDG_RUNTIME_DIR that an earlier agenttest.ListenClaude set, so two agents of
+// one test share that directory.
+func listenBeside(t *testing.T, pid int) <-chan string {
+	t.Helper()
+	listener, err := net.Listen("unix", filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "cc-socks", strconv.Itoa(pid)+".sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	lines := make(chan string, 8)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			line, _ := bufio.NewReader(conn).ReadString('\n')
+			_ = conn.Close()
+			lines <- line
+		}
+	}()
+	return lines
+}
+
+func listRun(t *testing.T, home string, names []string, options Options) output.Envelope {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return RunList(ctx, home, names, options)
+}
+
+// Each target of a list gets its own label: the parent mark depends on the
+// Parent of that target.
+func TestSendListDeliversToEachTargetWithItsOwnMark(t *testing.T) {
+	fake, home, bossPane, kidPane, kidLines := setup(t)
+	adopt(t, home, kidPane)
+	otherPane, otherLines := addClaude(t, fake, home, "other", "")
+	envelope := listRun(t, home, []string{"other", "kid"}, Options{Text: "hi", CallerPane: bossPane})
+	if envelope.Outcome != "ok" || envelope.Phase != "complete" || envelope.Error != nil {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	if got := received(t, kidLines); !slices.Equal(got, []string{"⬢ boss (parent): hi"}) {
+		t.Fatalf("kid messages = %q", got)
+	}
+	if got := received(t, otherLines); !slices.Equal(got, []string{"⬢ boss: hi"}) {
+		t.Fatalf("other messages = %q", got)
+	}
+	noTyping(t, fake)
+	want := []Entry{
+		{Name: "other", Pane: otherPane, Sender: "boss", Status: "idle", Outcome: "ok"},
+		{Name: "kid", Pane: kidPane, Sender: "boss", Status: "idle", Outcome: "ok"},
+	}
+	if got := envelope.Result.([]Entry); !slices.Equal(got, want) {
+		t.Fatalf("result = %+v; want %+v", got, want)
+	}
+	if len(envelope.Effects) != 2 || envelope.Effects[0].Path != otherPane || envelope.Effects[1].Path != kidPane {
+		t.Fatalf("effects = %+v; want one per target in the order of the list", envelope.Effects)
+	}
+}
+
+// Hive sends in the order of the list.
+func TestSendListSendsInTheOrderOfTheList(t *testing.T) {
+	fake, home, bossPane, kidPane, _ := setup(t)
+	otherPane, _ := addClaude(t, fake, home, "other", "")
+	if envelope := listRun(t, home, []string{"other", "kid"}, Options{Text: "hi", CallerPane: bossPane}); envelope.Outcome != "ok" {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	var order []string
+	for _, request := range fake.Requests("pane.process_info") {
+		order = append(order, request.Params["pane_id"].(string))
+	}
+	if !slices.Equal(order, []string{otherPane, kidPane}) {
+		t.Fatalf("process_info order = %q; want %q", order, []string{otherPane, kidPane})
+	}
+}
+
+// A name with no record fails the whole send before any delivery.
+func TestSendListUnknownNameSendsNothing(t *testing.T) {
+	fake, home, bossPane, _, lines := setup(t)
+	envelope := listRun(t, home, []string{"kid", "nope"}, Options{Text: "hi", CallerPane: bossPane})
+	if envelope.Outcome != "failed" || envelope.Phase != "agent" || errorText(envelope) != "unknown agent: nope" || envelope.Result != nil {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	if got := received(t, lines); len(got) != 0 {
+		t.Fatalf("messages = %q; want none", got)
+	}
+	noTyping(t, fake)
+}
+
+func TestSendListEmptyTextSendsNothing(t *testing.T) {
+	fake, home, bossPane, _, lines := setup(t)
+	_, otherLines := addClaude(t, fake, home, "other", "")
+	envelope := listRun(t, home, []string{"kid", "other"}, Options{Text: " ", CallerPane: bossPane})
+	if envelope.Outcome != "failed" || envelope.Phase != "validate" || !strings.Contains(errorText(envelope), "TEXT") {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	if got := append(received(t, lines), received(t, otherLines)...); len(got) != 0 {
+		t.Fatalf("messages = %q; want none", got)
+	}
+}
+
+// A failed delivery does not stop the next one. One ok and one failed
+// delivery give the outcome partial.
+func TestSendListOneFailureIsPartial(t *testing.T) {
+	fake, home, bossPane, kidPane, kidLines := setup(t)
+	fake.SetArgs(kidPane, []string{"--dangerously-skip-permissions"})
+	otherPane, otherLines := addClaude(t, fake, home, "other", "")
+	envelope := listRun(t, home, []string{"kid", "other"}, Options{Text: "hi", CallerPane: bossPane})
+	if envelope.Outcome != "partial" || envelope.Phase != "deliver" {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	if text := errorText(envelope); !strings.Contains(text, "agent kid") || !strings.Contains(text, "restart") {
+		t.Fatalf("error = %q; want the failed agent and the fix", text)
+	}
+	if got := received(t, kidLines); len(got) != 0 {
+		t.Fatalf("kid messages = %q; want none", got)
+	}
+	if got := received(t, otherLines); !slices.Equal(got, []string{"⬢ boss: hi"}) {
+		t.Fatalf("other messages = %q", got)
+	}
+	entries := envelope.Result.([]Entry)
+	if len(entries) != 2 {
+		t.Fatalf("result = %+v", entries)
+	}
+	failed, ok := entries[0], entries[1]
+	if failed.Name != "kid" || failed.Pane != kidPane || failed.Sender != "boss" || failed.Outcome != "failed" || !strings.Contains(fmt.Sprint(failed.Error), "restart") {
+		t.Fatalf("first entry = %+v; want kid failed with the fix", failed)
+	}
+	if ok != (Entry{Name: "other", Pane: otherPane, Sender: "boss", Status: "idle", Outcome: "ok"}) {
+		t.Fatalf("second entry = %+v", ok)
+	}
+	if len(envelope.Effects) != 1 || envelope.Effects[0].Path != otherPane {
+		t.Fatalf("effects = %+v; want only the delivery to other", envelope.Effects)
+	}
+}
+
+func TestSendListEachFailureIsFailed(t *testing.T) {
+	fake, home, bossPane, kidPane, _ := setup(t)
+	otherPane, _ := addClaude(t, fake, home, "other", "")
+	fake.ClosePane(kidPane)
+	fake.ClosePane(otherPane)
+	envelope := listRun(t, home, []string{"kid", "other"}, Options{Text: "hi", CallerPane: bossPane})
+	if envelope.Outcome != "failed" {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	if text := errorText(envelope); !strings.Contains(text, kidPane) || !strings.Contains(text, otherPane) {
+		t.Fatalf("error = %q; want both failures", text)
+	}
+	for _, entry := range envelope.Result.([]Entry) {
+		if entry.Outcome != "failed" || entry.Error == nil {
+			t.Fatalf("entry = %+v; want failed", entry)
+		}
+	}
+}
+
+// A caller with no record is unregistered for each target, also for a
+// target with a parent.
+func TestSendListWithoutCallerRecordIsUnregistered(t *testing.T) {
+	fake, home, _, kidPane, kidLines := setup(t)
+	adopt(t, home, kidPane)
+	_, otherLines := addClaude(t, fake, home, "other", "")
+	envelope := listRun(t, home, []string{"kid", "other"}, Options{Text: "hi"})
+	if envelope.Outcome != "ok" {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	for _, lines := range []<-chan string{kidLines, otherLines} {
+		if got := received(t, lines); !slices.Equal(got, []string{"⬢ unregistered: hi"}) {
+			t.Fatalf("messages = %q", got)
+		}
+	}
+	for _, entry := range envelope.Result.([]Entry) {
+		if entry.Sender != "unregistered" {
+			t.Fatalf("entry = %+v; want the sender unregistered", entry)
+		}
+	}
+}
+
+func TestTextOfAListShowsEachDelivery(t *testing.T) {
+	envelope := output.Envelope{Outcome: "partial", Result: []Entry{
+		{Name: "kid", Pane: "w1:p2", Status: "idle", Outcome: "ok"},
+		{Name: "other", Pane: "w1:p3", Outcome: "failed", Error: "agent other is gone"},
+		{Name: "sis", Pane: "w1:p4", Status: "working", Outcome: "ok"},
+	}}
+	const want = "sent to kid (w1:p2): idle\nsent to sis (w1:p4): working\n"
+	if got := Text(envelope); got != want {
+		t.Fatalf("text = %q; want %q", got, want)
 	}
 }
