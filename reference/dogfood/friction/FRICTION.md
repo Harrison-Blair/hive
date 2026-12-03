@@ -14,7 +14,6 @@ The entries from before the teardown are at the tag `pre-teardown`, below
 
 ## Open
 
-- [Hive has no command to stop all agents](entries/no-stop-all-command.md) — hive agent stop takes one NAME, so the end of a session means one stop for each agent
 - [A Codex spawn in an untrusted Git directory stops at the trust dialog](entries/codex-spawn-stops-at-trust-dialog.md) — Codex shows its folder trust dialog in a Git repository with no saved trust, and hive has no per-process trust method
 - [A new Codex release stops a Codex spawn at the update dialog](entries/codex-update-dialog-blocks-spawn.md) — Codex shows its update dialog at start when a newer release exists, so spawn reports blocked and sends no brief
 - [Claude Code in bypass mode still asks before a dangerous rm](entries/bypass-still-prompts-dangerous-rm.md) — A Claude agent that runs rm on a variable path stops at a dialog despite --dangerously-skip-permissions
@@ -31,6 +30,7 @@ The entries from before the teardown are at the tag `pre-teardown`, below
 
 ## Resolved
 
+- [Hive has no command to stop all agents](entries/resolved/no-stop-all-command.md) — hive agent stop takes one NAME, so the end of a session means one stop for each agent
 - [A restart can silently run a stale hive binary](entries/resolved/restart-runs-stale-binary.md) — Bare hive and agents run the hive on PATH, and nothing compares it with the home checkout
 - [Agents make scratch directories and workspaces in places the user did not approve](entries/resolved/agent-places-unapproved.md) — The guide had no rule for scratch files or agent places, so agents made ~/stenographer-acceptance and started agents there with --directory, each in its own top-level workspace
 - [The record of a closed pane stays until a stop](entries/resolved/gone-pane-records-stay.md) — When a pane closes without hive agent stop, its agent record stays, and each agent list and each graph refresh queries the gone pane again

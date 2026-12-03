@@ -1,9 +1,9 @@
 ---
 title: "Hive has no command to stop all agents"
 description: "hive agent stop takes one NAME, so the end of a session means one stop for each agent"
-status: "Open"
+status: "Resolved 2026-12-02"
 opened: 2026-10-22
-decision: ""
+decision: "hive agent stop --descendants NAME stops each agent that NAME started, directly or through another agent, and keeps NAME"
 ---
 
 **Issue:** `hive agent stop` takes exactly one NAME
