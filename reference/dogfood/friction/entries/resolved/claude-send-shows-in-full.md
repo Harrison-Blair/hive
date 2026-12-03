@@ -19,6 +19,6 @@ each report. A probe on Claude Code 2.1.335 showed that the envelope alone,
 written by a process that is not Claude, gives the one-line preview.
 
 **Reproduction steps:**
-1. Start a Claude agent with `hive agent spawn --harness claude`.
-2. Run `hive agent send NAME` with a text of two lines.
+1. Start a Claude agent: `hive agent spawn --harness claude --model claude-haiku-5-5 --name NAME`.
+2. Send a text of two lines in bash: `hive agent send NAME $'TEXT\nTEXT'`.
 3. The pane of NAME shows both lines, the header, and the caution paragraph.
