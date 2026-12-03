@@ -86,7 +86,7 @@ func (codexProfile) Trust() Trust {
 // agent_session of the pane. Codex makes the thread only at its first turn,
 // so right after a spawn the session can be missing: Deliver waits up to
 // sessionTimeout for it.
-func (codexProfile) Deliver(ctx context.Context, paneID, text string, logger *slog.Logger) error {
+func (codexProfile) Deliver(ctx context.Context, paneID, _, text string, logger *slog.Logger) error {
 	thread, err := codexThread(ctx, paneID, logger)
 	if err != nil {
 		return err

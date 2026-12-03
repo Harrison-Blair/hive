@@ -24,7 +24,7 @@ func (p testProfile) ProcessNames() []string                     { return p.name
 func (p testProfile) Trust() Trust                               { return Trust{} }
 func (p testProfile) GuideArgs(string) []string                  { return nil }
 func (p testProfile) InboxArgs(string) ([]string, error)         { return nil, nil }
-func (p testProfile) Deliver(context.Context, string, string, *slog.Logger) error {
+func (p testProfile) Deliver(context.Context, string, string, string, *slog.Logger) error {
 	return nil
 }
 

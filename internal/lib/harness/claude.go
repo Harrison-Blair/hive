@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Harrison-Blair/hive/internal/guide"
@@ -47,11 +49,25 @@ func (claudeProfile) Trust() Trust {
 	return Trust{Version: "2.1.307", Env: []string{"CLAUDE_CODE_SANDBOXED=1"}}
 }
 
+// claudeEndTag ends the cross-session message envelope of Claude Code.
+const claudeEndTag = "</cross-session-message>"
+
 // Deliver writes text as one user message line to the inbox socket of the
 // Claude Code process in pane. Claude Code shows it as a message from another
 // session. It starts a turn when the session is idle, and it queues the
 // message while a turn runs or a dialog is open.
-func (p claudeProfile) Deliver(ctx context.Context, paneID, text string, logger *slog.Logger) error {
+//
+// The content of the line is text in the cross-session message envelope, with
+// sender as from-name. Claude Code then shows the message in the pane as one
+// line that the user can expand, and the model still gets all of text. The
+// envelope is an internal format of Claude Code, seen in version 2.1.335.
+// When a later version changes that format, the pane shows the tags and the
+// full text. A text with the end tag would end the envelope early, so
+// Deliver refuses it.
+func (p claudeProfile) Deliver(ctx context.Context, paneID, sender, text string, logger *slog.Logger) error {
+	if strings.Contains(text, claudeEndTag) {
+		return fmt.Errorf("the text contains %s, the end tag of the Claude Code message envelope: remove that tag from the text", claudeEndTag)
+	}
 	process, err := harnessProcess(ctx, p, paneID, logger)
 	if err != nil {
 		return err
@@ -69,14 +85,18 @@ func (p claudeProfile) Deliver(ctx context.Context, paneID, text string, logger 
 		Role    string `json:"role"`
 		Content string `json:"content"`
 	}
-	line, err := json.Marshal(struct {
+	content := "<cross-session-message from-name=\"" + sender + "\">\n" + text + "\n" + claudeEndTag
+	// Keep < and > as they are, as Claude Code writes them.
+	var line bytes.Buffer
+	encoder := json.NewEncoder(&line)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(struct {
 		Type    string  `json:"type"`
 		Message message `json:"message"`
-	}{"user", message{"user", text}})
-	if err != nil {
+	}{"user", message{"user", content}}); err != nil {
 		return err
 	}
-	if err := writeLine(ctx, path, line); err != nil {
+	if err := writeLine(ctx, path, bytes.TrimSuffix(line.Bytes(), []byte("\n"))); err != nil {
 		return fmt.Errorf("write to the message socket %s: %w", path, err)
 	}
 	return nil

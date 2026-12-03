@@ -68,7 +68,7 @@ func TestPiDeliverWritesOneLineToTheExtensionSocket(t *testing.T) {
 	pane := piPane(t)
 	lines := agenttest.ListenPi(t, pane.PID)
 	profile, _ := Lookup("pi")
-	if err := profile.Deliver(deliverCtx(t), pane.ID, "⬢ boss: say \"hi\"\nnow", nil); err != nil {
+	if err := profile.Deliver(deliverCtx(t), pane.ID, "boss", "⬢ boss: say \"hi\"\nnow", nil); err != nil {
 		t.Fatalf("Deliver error = %v", err)
 	}
 	select {
@@ -85,7 +85,7 @@ func TestPiDeliverFailsWithoutSocket(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	pane := piPane(t)
 	profile, _ := Lookup("pi")
-	err := profile.Deliver(deliverCtx(t), pane.ID, "hi", nil)
+	err := profile.Deliver(deliverCtx(t), pane.ID, "boss", "hi", nil)
 	if err == nil || !strings.Contains(err.Error(), "no message socket") || !strings.Contains(err.Error(), "restart") {
 		t.Fatalf("Deliver error = %v; want no message socket and restart", err)
 	}

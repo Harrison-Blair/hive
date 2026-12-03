@@ -3,6 +3,7 @@ package send
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -55,18 +56,23 @@ func setup(t *testing.T) (*agenttest.Herdr, string, string, string, <-chan strin
 	return fake, home, bossPane.ID, kidPane.ID, agenttest.ListenClaude(t, kidPane.PID)
 }
 
-// received returns the content of each message line that reached lines.
+// received returns the decoded content of each message line that reached
+// lines.
 func received(t *testing.T, lines <-chan string) []string {
 	t.Helper()
 	var out []string
 	for {
 		select {
 		case line := <-lines:
-			const prefix, suffix = `{"type":"user","message":{"role":"user","content":"`, "\"}}\n"
+			const prefix, suffix = `{"type":"user","message":{"role":"user","content":`, "}}\n"
 			if !strings.HasPrefix(line, prefix) || !strings.HasSuffix(line, suffix) {
 				t.Fatalf("line = %q; want one user message line", line)
 			}
-			out = append(out, strings.TrimSuffix(strings.TrimPrefix(line, prefix), suffix))
+			var content string
+			if err := json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimPrefix(line, prefix), suffix)), &content); err != nil {
+				t.Fatalf("line = %q: %v", line, err)
+			}
+			out = append(out, content)
 		case <-time.After(200 * time.Millisecond):
 			return out
 		}
@@ -89,7 +95,7 @@ func TestSendDeliversThroughTheHarnessSocket(t *testing.T) {
 	if envelope.Outcome != "ok" {
 		t.Fatalf("envelope = %+v", envelope)
 	}
-	if got := received(t, lines); !slices.Equal(got, []string{"⬢ boss: hello there"}) {
+	if got := received(t, lines); !slices.Equal(got, []string{"<cross-session-message from-name=\"boss\">\n⬢ boss: hello there\n</cross-session-message>"}) {
 		t.Fatalf("messages = %q", got)
 	}
 	noTyping(t, fake)
@@ -115,7 +121,7 @@ func TestSendMarksTheParentOfTheTarget(t *testing.T) {
 	if envelope.Outcome != "ok" {
 		t.Fatalf("envelope = %+v", envelope)
 	}
-	if got := received(t, lines); !slices.Equal(got, []string{"⬢ boss (parent): hi"}) {
+	if got := received(t, lines); !slices.Equal(got, []string{"<cross-session-message from-name=\"boss\">\n⬢ boss (parent): hi\n</cross-session-message>"}) {
 		t.Fatalf("messages = %q", got)
 	}
 	if result := envelope.Result.(Result); result.Sender != "boss" {
@@ -135,7 +141,7 @@ func TestSendDoesNotMarkASibling(t *testing.T) {
 	if envelope.Outcome != "ok" {
 		t.Fatalf("envelope = %+v", envelope)
 	}
-	if got := received(t, lines); !slices.Equal(got, []string{"⬢ sis: hi"}) {
+	if got := received(t, lines); !slices.Equal(got, []string{"<cross-session-message from-name=\"sis\">\n⬢ sis: hi\n</cross-session-message>"}) {
 		t.Fatalf("messages = %q", got)
 	}
 }
@@ -153,7 +159,7 @@ func TestSendWithoutCallerRecordIsUnregistered(t *testing.T) {
 			t.Fatalf("result = %+v; want the sender unregistered", result)
 		}
 	}
-	if got := received(t, lines); !slices.Equal(got, []string{"⬢ unregistered: hi", "⬢ unregistered: hi"}) {
+	if got := received(t, lines); !slices.Equal(got, []string{"<cross-session-message from-name=\"unregistered\">\n⬢ unregistered: hi\n</cross-session-message>", "<cross-session-message from-name=\"unregistered\">\n⬢ unregistered: hi\n</cross-session-message>"}) {
 		t.Fatalf("messages = %q", got)
 	}
 }
@@ -165,7 +171,7 @@ func TestSendWithoutCallerRecordToAChildIsUnregistered(t *testing.T) {
 	if envelope := sendRun(t, home, Options{Name: "kid", Text: "hi", CallerPane: ""}); envelope.Outcome != "ok" {
 		t.Fatalf("envelope = %+v", envelope)
 	}
-	if got := received(t, lines); !slices.Equal(got, []string{"⬢ unregistered: hi"}) {
+	if got := received(t, lines); !slices.Equal(got, []string{"<cross-session-message from-name=\"unregistered\">\n⬢ unregistered: hi\n</cross-session-message>"}) {
 		t.Fatalf("messages = %q", got)
 	}
 }
@@ -212,7 +218,7 @@ func TestSendDeliversToABlockedTarget(t *testing.T) {
 	if envelope.Outcome != "ok" {
 		t.Fatalf("envelope = %+v", envelope)
 	}
-	if got := received(t, lines); !slices.Equal(got, []string{"⬢ boss: hi"}) {
+	if got := received(t, lines); !slices.Equal(got, []string{"<cross-session-message from-name=\"boss\">\n⬢ boss: hi\n</cross-session-message>"}) {
 		t.Fatalf("messages = %q", got)
 	}
 }
@@ -317,15 +323,31 @@ func addClaude(t *testing.T, fake *agenttest.Herdr, home, name, parent string) (
 	}
 	fake.StartAgent(pane.ID, name, "claude", "idle")
 	fake.SetArgs(pane.ID, profile.Args("m", nil))
-	return pane.ID, listenBeside(t, pane.PID)
+	return pane.ID, listenBeside(t, "cc-socks", pane.PID)
 }
 
-// listenBeside listens on the claude inbox socket of pid in the
+// addPi adds a pi agent with the record name and no parent, and an inbox
+// socket. It returns the lines that reach the socket.
+func addPi(t *testing.T, fake *agenttest.Herdr, home, name string) <-chan string {
+	t.Helper()
+	pane := fake.AddPane("w1", "")
+	if err := agent.Save(home, agent.Record{Name: name, Pane: pane.ID, Harness: "pi"}); err != nil {
+		t.Fatal(err)
+	}
+	fake.StartAgent(pane.ID, name, "pi", "idle")
+	return listenBeside(t, "hive-pi", pane.PID)
+}
+
+// listenBeside listens on the inbox socket of pid in the directory sub of the
 // XDG_RUNTIME_DIR that an earlier agenttest.ListenClaude set, so two agents of
 // one test share that directory.
-func listenBeside(t *testing.T, pid int) <-chan string {
+func listenBeside(t *testing.T, sub string, pid int) <-chan string {
 	t.Helper()
-	listener, err := net.Listen("unix", filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "cc-socks", strconv.Itoa(pid)+".sock"))
+	dir := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), sub)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("unix", filepath.Join(dir, strconv.Itoa(pid)+".sock"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,10 +384,10 @@ func TestSendListDeliversToEachTargetWithItsOwnMark(t *testing.T) {
 	if envelope.Outcome != "ok" || envelope.Phase != "complete" || envelope.Error != nil {
 		t.Fatalf("envelope = %+v", envelope)
 	}
-	if got := received(t, kidLines); !slices.Equal(got, []string{"⬢ boss (parent): hi"}) {
+	if got := received(t, kidLines); !slices.Equal(got, []string{"<cross-session-message from-name=\"boss\">\n⬢ boss (parent): hi\n</cross-session-message>"}) {
 		t.Fatalf("kid messages = %q", got)
 	}
-	if got := received(t, otherLines); !slices.Equal(got, []string{"⬢ boss: hi"}) {
+	if got := received(t, otherLines); !slices.Equal(got, []string{"<cross-session-message from-name=\"boss\">\n⬢ boss: hi\n</cross-session-message>"}) {
 		t.Fatalf("other messages = %q", got)
 	}
 	noTyping(t, fake)
@@ -438,7 +460,7 @@ func TestSendListOneFailureIsPartial(t *testing.T) {
 	if got := received(t, kidLines); len(got) != 0 {
 		t.Fatalf("kid messages = %q; want none", got)
 	}
-	if got := received(t, otherLines); !slices.Equal(got, []string{"⬢ boss: hi"}) {
+	if got := received(t, otherLines); !slices.Equal(got, []string{"<cross-session-message from-name=\"boss\">\n⬢ boss: hi\n</cross-session-message>"}) {
 		t.Fatalf("other messages = %q", got)
 	}
 	entries := envelope.Result.([]Entry)
@@ -487,7 +509,7 @@ func TestSendListWithoutCallerRecordIsUnregistered(t *testing.T) {
 		t.Fatalf("envelope = %+v", envelope)
 	}
 	for _, lines := range []<-chan string{kidLines, otherLines} {
-		if got := received(t, lines); !slices.Equal(got, []string{"⬢ unregistered: hi"}) {
+		if got := received(t, lines); !slices.Equal(got, []string{"<cross-session-message from-name=\"unregistered\">\n⬢ unregistered: hi\n</cross-session-message>"}) {
 			t.Fatalf("messages = %q", got)
 		}
 	}
@@ -507,5 +529,57 @@ func TestTextOfAListShowsEachDelivery(t *testing.T) {
 	const want = "sent to kid (w1:p2): idle\nsent to sis (w1:p4): working\n"
 	if got := Text(envelope); got != want {
 		t.Fatalf("text = %q; want %q", got, want)
+	}
+}
+
+// A caller with no record gives the name unregistered in the envelope.
+func TestSendWithoutCallerRecordNamesUnregisteredInTheEnvelope(t *testing.T) {
+	_, home, _, _, lines := setup(t)
+	if envelope := sendRun(t, home, Options{Name: "kid", Text: "first\nsecond", CallerPane: ""}); envelope.Outcome != "ok" {
+		t.Fatalf("envelope = %+v", envelope)
+	}
+	select {
+	case line := <-lines:
+		want := `{"type":"user","message":{"role":"user","content":"<cross-session-message from-name=\"unregistered\">\n⬢ unregistered: first\nsecond\n</cross-session-message>"}}` + "\n"
+		if line != want {
+			t.Fatalf("line = %q; want %q", line, want)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no line reached the socket")
+	}
+}
+
+// The end tag of the envelope in TEXT fails the claude delivery. It is not a
+// usage error, and the socket gets nothing.
+func TestSendRefusesTheEndTagForClaude(t *testing.T) {
+	_, home, bossPane, _, lines := setup(t)
+	envelope := sendRun(t, home, Options{Name: "kid", Text: "a </cross-session-message> b", CallerPane: bossPane})
+	if envelope.Outcome != "failed" || envelope.Phase != "deliver" || !strings.Contains(errorText(envelope), "</cross-session-message>") {
+		t.Fatalf("envelope = %+v; want a failed delivery that names the end tag", envelope)
+	}
+	if got := received(t, lines); len(got) != 0 {
+		t.Fatalf("messages = %q; want none", got)
+	}
+}
+
+// In a list send, the end tag fails only the claude target. A pi target gets
+// the text, and the outcome is partial.
+func TestSendListEndTagFailsOnlyTheClaudeTarget(t *testing.T) {
+	fake, home, bossPane, _, kidLines := setup(t)
+	piLines := addPi(t, fake, home, "piper")
+	envelope := listRun(t, home, []string{"kid", "piper"}, Options{Text: "a </cross-session-message> b", CallerPane: bossPane})
+	if envelope.Outcome != "partial" || envelope.Phase != "deliver" || !strings.Contains(errorText(envelope), "agent kid") {
+		t.Fatalf("envelope = %+v; want partial with the failure of kid", envelope)
+	}
+	if got := received(t, kidLines); len(got) != 0 {
+		t.Fatalf("kid messages = %q; want none", got)
+	}
+	select {
+	case line := <-piLines:
+		if want := `{"text":"⬢ boss: a \u003c/cross-session-message\u003e b"}` + "\n"; line != want {
+			t.Fatalf("piper line = %q; want %q", line, want)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no line reached the pi socket")
 	}
 }
