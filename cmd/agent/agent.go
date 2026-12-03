@@ -4,6 +4,7 @@ package agent
 import (
 	"github.com/Harrison-Blair/hive/cmd/agent/graph"
 	"github.com/Harrison-Blair/hive/cmd/agent/list"
+	"github.com/Harrison-Blair/hive/cmd/agent/read"
 	"github.com/Harrison-Blair/hive/cmd/agent/send"
 	"github.com/Harrison-Blair/hive/cmd/agent/spawn"
 	"github.com/Harrison-Blair/hive/cmd/agent/stop"
@@ -17,6 +18,6 @@ func New() *cobra.Command {
 		Short: "manage agents in herdr panes",
 		Args:  cobra.NoArgs,
 	}
-	command.AddCommand(spawn.New(), stop.New(), send.New(), list.New(), graph.New())
+	command.AddCommand(spawn.New(), stop.New(), send.New(), list.New(), read.New(), graph.New())
 	return command
 }

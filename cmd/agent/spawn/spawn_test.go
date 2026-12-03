@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Harrison-Blair/hive/cmd/agent/list"
+	"github.com/Harrison-Blair/hive/cmd/agent/read"
 	"github.com/Harrison-Blair/hive/cmd/agent/send"
 	"github.com/Harrison-Blair/hive/cmd/agent/stop"
 	"github.com/Harrison-Blair/hive/cmd/common"
@@ -21,7 +22,7 @@ func execute(t *testing.T, args ...string) (int, string, string) {
 	root := &cobra.Command{Use: "hive", SilenceUsage: true, SilenceErrors: true}
 	root.PersistentFlags().Bool("json", false, "")
 	agentCmd := &cobra.Command{Use: "agent"}
-	agentCmd.AddCommand(New(), list.New(), send.New(), stop.New())
+	agentCmd.AddCommand(New(), list.New(), read.New(), send.New(), stop.New())
 	root.AddCommand(agentCmd)
 	var stdout, stderr bytes.Buffer
 	root.SetOut(&stdout)

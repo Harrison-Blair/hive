@@ -20,6 +20,7 @@ func TestUsageErrorsUnderJSONPrintOneEnvelope(t *testing.T) {
 		{"empty branch", []string{"--json", "worktree", "create", ""}, "BRANCH requires a value"},
 		{"last json flag true", []string{"--json=false", "--json", "bogus"}, `unknown command \"bogus\" for \"hive\"`},
 		{"removed init", []string{"--json", "init"}, `unknown command \"init\" for \"hive\"`},
+		{"read lines zero", []string{"--json", "agent", "read", "kid", "--lines", "0"}, "--lines must be from 1 to 1000"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -46,6 +47,7 @@ func TestUsageErrorsWithoutJSONPrintOneLine(t *testing.T) {
 		{"json after the terminator", []string{"agent", "stop", "--", "a", "--json"}, "accepts 1 arg(s), received 2"},
 		{"empty branch", []string{"worktree", "remove", ""}, "BRANCH requires a value"},
 		{"last json flag false", []string{"--json", "--json=false", "bogus"}, `unknown command "bogus" for "hive"`},
+		{"read lines above the limit", []string{"agent", "read", "kid", "--lines", "1001"}, "--lines must be from 1 to 1000"},
 		{"last json flag invalid", []string{"--json", "--json=x", "bogus"}, `invalid argument "x" for "--json" flag: strconv.ParseBool: parsing "x": invalid syntax`},
 	}
 	for _, test := range cases {

@@ -41,7 +41,7 @@ func TestStartupGuideSelectsCoreCommandsAndTracksMetadata(t *testing.T) {
 	root.PersistentFlags().String("global-canary", "v", "global canary")
 	agent := &cobra.Command{Use: "agent", Short: "group"}
 	agent.PersistentFlags().Bool("group-canary", false, "inherited by agent commands")
-	for _, name := range []string{"list", "send", "spawn", "stop", "graph"} {
+	for _, name := range []string{"list", "read", "send", "spawn", "stop", "graph"} {
 		c := &cobra.Command{Use: name + " ARG", Short: "description of " + name, Run: func(*cobra.Command, []string) {}}
 		c.Flags().IntP("canary", "c", 7, "canary for "+name)
 		agent.AddCommand(c)
@@ -51,7 +51,7 @@ func TestStartupGuideSelectsCoreCommandsAndTracksMetadata(t *testing.T) {
 	if !strings.HasSuffix(got, guide.Notes()) {
 		t.Error("StartupGuide() missing the complete usage notes")
 	}
-	for _, name := range []string{"list", "send", "spawn", "stop"} {
+	for _, name := range []string{"list", "read", "send", "spawn", "stop"} {
 		want := "\nhive agent " + name + " ARG: description of " + name + "\n  -c/--canary int=7: canary for " + name + "\n"
 		if !strings.Contains(got, want) {
 			t.Errorf("StartupGuide() missing %q", want)
