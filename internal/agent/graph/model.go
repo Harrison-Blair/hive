@@ -25,8 +25,9 @@ const (
 type Options struct {
 	// Fetch returns the current entries, as hive agent list does.
 	Fetch func(context.Context) ([]list.Entry, error)
-	// Checkout reads the current checkout for an agent's start directory.
-	Checkout func(context.Context, string) string
+	// Checkout reads the current checkout for an agent's start directory: the
+	// label of the card and the top directory of the checkout.
+	Checkout func(context.Context, string) (string, string)
 	// Now returns the time of the clock and of the elapsed times.
 	Now func() time.Time
 }
@@ -34,6 +35,7 @@ type Options struct {
 type fetchedMsg struct {
 	entries   []list.Entry
 	checkouts map[string]string
+	tops      map[string]string
 	err       error
 	// at is the time when the agent list returned.
 	at time.Time
@@ -66,6 +68,7 @@ type Model struct {
 
 	entries   []list.Entry
 	checkouts map[string]string
+	tops      map[string]string
 	states    map[stateKey]stateSince
 	pods      []Pod
 	loaded    bool
@@ -114,12 +117,13 @@ func (m Model) fetch() tea.Cmd {
 		entries, err := fetch(ctx)
 		at := m.options.Now()
 		checkouts := make(map[string]string, len(entries))
+		tops := make(map[string]string, len(entries))
 		if err == nil && m.options.Checkout != nil {
 			for _, entry := range entries {
-				checkouts[entry.Name] = m.options.Checkout(ctx, entry.Cwd)
+				checkouts[entry.Name], tops[entry.Name] = m.options.Checkout(ctx, entry.Cwd)
 			}
 		}
-		return fetchedMsg{entries: entries, checkouts: checkouts, err: err, at: at}
+		return fetchedMsg{entries: entries, checkouts: checkouts, tops: tops, err: err, at: at}
 	}
 }
 
@@ -146,7 +150,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		first := !m.loaded
 		m.err, m.loaded, m.fetchedAt = "", true, msg.at
-		m.entries, m.pods, m.checkouts = msg.entries, Pods(msg.entries), msg.checkouts
+		m.entries, m.pods, m.checkouts, m.tops = msg.entries, Pods(msg.entries), msg.checkouts, msg.tops
 		m.states = m.track(msg.entries, msg.at)
 		if _, ok := m.find(m.selected); !ok {
 			m.selected = ""
@@ -246,7 +250,7 @@ func (m Model) inState(e list.Entry) string {
 func (m Model) order() []*Node {
 	var nodes []*Node
 	for _, p := range m.pods {
-		nodes = append(nodes, p.Order()...)
+		nodes = append(nodes, p.Order(m.tops)...)
 	}
 	return nodes
 }
@@ -254,7 +258,7 @@ func (m Model) order() []*Node {
 // find returns the pod index and the index in that pod of name.
 func (m Model) find(name string) ([2]int, bool) {
 	for i, p := range m.pods {
-		for j, n := range p.Order() {
+		for j, n := range p.Order(m.tops) {
 			if n.Entry.Name == name {
 				return [2]int{i, j}, true
 			}
@@ -280,7 +284,7 @@ func (m *Model) jump(delta int) {
 	if !ok {
 		return
 	}
-	nodes := m.pods[max(0, min(len(m.pods)-1, at[0]+delta))].Order()
+	nodes := m.pods[max(0, min(len(m.pods)-1, at[0]+delta))].Order(m.tops)
 	m.selected = nodes[min(at[1], len(nodes)-1)].Entry.Name
 }
 
@@ -309,7 +313,7 @@ func (m Model) board() board {
 	if m.hidden {
 		selected = ""
 	}
-	return drawBoard(m.pods, m.screenWidth(), ages, selected, m.frame, m.checkouts, !m.list)
+	return drawBoard(m.pods, m.screenWidth(), ages, selected, m.frame, m.checkouts, m.tops, !m.list)
 }
 
 // follow scrolls the pod area down and sideways so that the selected card
@@ -517,7 +521,7 @@ func (m Model) selectedEntry() (list.Entry, bool) {
 	if !ok {
 		return list.Entry{}, false
 	}
-	return m.pods[at[0]].Order()[at[1]].Entry, true
+	return m.pods[at[0]].Order(m.tops)[at[1]].Entry, true
 }
 
 func (m Model) detailLines(width int) []string {
@@ -525,7 +529,7 @@ func (m Model) detailLines(width int) []string {
 	if !ok {
 		return nil
 	}
-	e := m.pods[at[0]].Order()[at[1]].Entry
+	e := m.pods[at[0]].Order(m.tops)[at[1]].Entry
 	mark, markStyle := glyph(e.Status, m.frame)
 	status := style.Color(markStyle, mark) + " " + e.Status
 	if age := m.inState(e); age != "" {
