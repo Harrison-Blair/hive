@@ -27,7 +27,8 @@
 // Esc goes back one step, or clears the filter first, and quits on step 1.
 // Ctrl+C quits from any step.
 //
-// discover.go lists the models of each harness from pi and opencode.
+// The model list comes from Models of the harness profile in
+// internal/lib/harness, which asks the CLI of that harness.
 // choice.go reads and writes the last choice and the last model of each
 // harness at <home>/coordinator-choice.json.
 // picker.go is the Bubble Tea picker.

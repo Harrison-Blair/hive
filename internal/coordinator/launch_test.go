@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
 )
@@ -586,5 +587,110 @@ func TestRunFailsWhenTheScratchPlaceCannotBeMade(t *testing.T) {
 	}
 	if len(calls) != 0 {
 		t.Fatalf("exec calls = %+v; want none", calls)
+	}
+}
+
+// fakeClaudeCLI puts a claude script first on PATH. It replies to the
+// initialize request of hive with the rows opus → claude-opus-5-5,
+// fable → claude-fable-5-2, and claude-fable-5-2[1m] → claude-fable-5-2, and
+// else exits with 3.
+func fakeClaudeCLI(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	reply := `{"type":"control_response","response":{"subtype":"success","request_id":"hive-models-1","response":{"models":[` +
+		`{"value":"opus","resolvedModel":"claude-opus-5-5"},{"value":"fable","resolvedModel":"claude-fable-5-2"},{"value":"claude-fable-5-2[1m]","resolvedModel":"claude-fable-5-2"}]}}}`
+	script := "#!/bin/sh\nIFS= read -r line\n" +
+		"case \"$line\" in *'\"request_id\":\"hive-models-1\"'*) ;; *) exit 3 ;; esac\n" +
+		"case \"$line\" in *'\"subtype\":\"initialize\"'*) ;; *) exit 3 ;; esac\n" +
+		"printf '%s\\n' '" + reply + "'\n" +
+		"while IFS= read -r line; do :; done\n"
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// C13 and C20: a native Claude reply, through the picker with the saved
+// choice claude-fable-5-2 on the second row, to the start of the harness.
+func TestRunStartsAModelOfTheNativeClaudeList(t *testing.T) {
+	cases := []struct {
+		name  string
+		downs int
+		want  string
+	}{
+		{"C13 saved choice", 0, "claude-fable-5-2"},
+		{"C20 suffixed row", 1, "claude-fable-5-2[1m]"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeClaudeCLI(t)
+			home := t.TempDir()
+			if err := SaveChoice(home, Choice{Harness: "claude", Model: "claude-fable-5-2"}); err != nil {
+				t.Fatal(err)
+			}
+			pick := func(last Choice, hasLast bool) (Choice, bool, error) {
+				m := enterAndDiscover(t, NewPicker(last, hasLast, profileModels(slog.New(slog.NewTextHandler(io.Discard, nil)))))
+				var rows []string
+				for line := range strings.SplitSeq(view(m), "\n") {
+					if strings.Contains(line, "claude-fable-5-2") {
+						rows = append(rows, line)
+					}
+				}
+				first := lineWith(t, view(m), "claude-opus-5-5")
+				if strings.Contains(first, "▸") || strings.Contains(first, "✓ last") {
+					t.Fatalf("first row = %q; want no cursor and no mark on claude-opus-5-5\n%s", first, view(m))
+				}
+				if len(rows) != 2 || !strings.Contains(rows[0], "▸ claude-fable-5-2 ") || !strings.Contains(rows[0], "✓ last") ||
+					strings.Contains(rows[1], "▸") || strings.Contains(rows[1], "✓ last") || !strings.Contains(rows[1], "claude-fable-5-2[1m]") {
+					t.Fatalf("rows = %q; want the cursor and ✓ last on claude-fable-5-2 only, then claude-fable-5-2[1m]\n%s", rows, view(m))
+				}
+				for range tc.downs {
+					m = update(t, m, press(tea.KeyDown))
+				}
+				m = update(t, m, press(tea.KeyEnter))
+				choice, ok := m.Result()
+				return choice, ok, nil
+			}
+			var calls []execCall
+			if err := Run(launchOptions(t, home, t.TempDir(), pick, &calls)); err != nil {
+				t.Fatal(err)
+			}
+			if len(calls) != 1 || calls[0].binary != "claude" {
+				t.Fatalf("exec calls = %+v; want one claude", calls)
+			}
+			var models []string
+			for i, arg := range calls[0].args {
+				if arg == "--model" && i+1 < len(calls[0].args) {
+					models = append(models, calls[0].args[i+1])
+				}
+			}
+			if !slices.Equal(models, []string{tc.want}) {
+				t.Fatalf("--model values = %q; want [%s]", models, tc.want)
+			}
+		})
+	}
+}
+
+// C14: the saved choice is a typed alias, here fable, which is part of the
+// text of two rows. No row of the native Claude list has the mark, and the
+// cursor is on the first row.
+func TestPickerMarksNoNativeRowForATypedAlias(t *testing.T) {
+	fakeClaudeCLI(t)
+	last := Choice{Harness: "claude", Model: "fable"}
+	m := enterAndDiscover(t, NewPicker(last, true, profileModels(slog.New(slog.NewTextHandler(io.Discard, nil)))))
+	screen := view(m)
+	if strings.Contains(screen, "✓ last") {
+		t.Fatalf("a row has ✓ last; want none:\n%s", screen)
+	}
+	if line := lineWith(t, screen, "▸"); !strings.Contains(line, "▸ claude-opus-5-5 ") {
+		t.Fatalf("cursor line = %q; want the first row claude-opus-5-5", line)
+	}
+}
+
+// The picker discovery fails with the Lookup error for an unknown harness.
+func TestProfileModelsFailsForAnUnknownHarness(t *testing.T) {
+	_, err := profileModels(slog.New(slog.NewTextHandler(io.Discard, nil)))("vim")
+	if err == nil || !strings.HasPrefix(err.Error(), "unknown harness: vim") {
+		t.Fatalf("err = %v; want the unknown harness error", err)
 	}
 }

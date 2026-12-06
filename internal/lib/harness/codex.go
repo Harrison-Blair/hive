@@ -2,15 +2,18 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Harrison-Blair/hive/internal/guide"
 	"github.com/Harrison-Blair/hive/internal/lib/herdr"
+	"github.com/Harrison-Blair/hive/internal/lib/version"
 )
 
 const (
@@ -141,3 +144,91 @@ func codexThread(ctx context.Context, paneID string, logger *slog.Logger) (strin
 
 // InboxArgs returns nil: the native message path of Codex needs no file.
 func (codexProfile) InboxArgs(string) ([]string, error) { return nil, nil }
+
+// codexModelArgs start the Codex app server on its standard input and output.
+var codexModelArgs = []string{"app-server", "--listen", "stdio://"}
+
+// Models asks the Codex app server for its models: initialize with
+// clientInfo, the notification initialized, then model/list for each page.
+// The text of a row is its field model, in the order of Codex. Hidden models
+// are left out.
+func (codexProfile) Models(ctx context.Context, logger *slog.Logger) ([]string, error) {
+	return discover(ctx, logger, "codex", codexModelArgs, codexTalk)
+}
+
+func codexTalk(ex *exchange) ([]string, error) {
+	id := 0
+	// call sends one request with a new ID and decodes the result of its
+	// reply into result. An error reply fails with its message field only.
+	call := func(method string, params, result any) error {
+		id++
+		if err := ex.send(map[string]any{"id": id, "method": method, "params": params}); err != nil {
+			return err
+		}
+		want := strconv.Itoa(id)
+		raw, err := ex.await(func(raw json.RawMessage) bool {
+			var reply struct {
+				ID json.RawMessage `json:"id"`
+			}
+			// A value of another form has no ID.
+			_ = json.Unmarshal(raw, &reply)
+			return string(reply.ID) == want
+		})
+		if err != nil {
+			return err
+		}
+		var reply struct {
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+			Result json.RawMessage `json:"result"`
+		}
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			return fmt.Errorf("the %s reply has an unknown form", method)
+		}
+		if reply.Error != nil {
+			return fmt.Errorf("%s failed: %s", method, reply.Error.Message)
+		}
+		if result == nil {
+			return nil
+		}
+		if err := json.Unmarshal(reply.Result, result); err != nil {
+			return fmt.Errorf("the %s reply has an unknown form", method)
+		}
+		return nil
+	}
+	client := map[string]any{"clientInfo": map[string]string{"name": "hive", "version": version.Info().Version}, "capabilities": map[string]any{}}
+	if err := call("initialize", client, nil); err != nil {
+		return nil, err
+	}
+	if err := ex.send(map[string]any{"method": "initialized", "params": map[string]any{}}); err != nil {
+		return nil, err
+	}
+	params := map[string]any{"limit": 100, "includeHidden": false}
+	var models []string
+	for {
+		var page struct {
+			Data []struct {
+				Model string `json:"model"`
+			} `json:"data"`
+			NextCursor *string `json:"nextCursor"`
+		}
+		if err := call("model/list", params, &page); err != nil {
+			return nil, err
+		}
+		for _, row := range page.Data {
+			if row.Model == "" {
+				return nil, errors.New("a model row has no name")
+			}
+			models = append(models, row.Model)
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		params["cursor"] = *page.NextCursor
+	}
+	if len(models) == 0 {
+		return nil, errors.New("the reply has no models")
+	}
+	return models, nil
+}

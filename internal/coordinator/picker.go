@@ -1,6 +1,7 @@
 package coordinator
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/Harrison-Blair/hive/internal/lib/canvas"
+	"github.com/Harrison-Blair/hive/internal/lib/harness"
 	"github.com/Harrison-Blair/hive/internal/lib/style"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -533,11 +535,24 @@ func logFailures(discover func(string) ([]string, error), logger *slog.Logger) f
 	}
 }
 
+// profileModels returns the discovery of the picker: the Models of the
+// profile of each harness. Each discovery logs its process to logger.
+func profileModels(logger *slog.Logger) func(string) ([]string, error) {
+	return func(kind string) ([]string, error) {
+		profile, err := harness.Lookup(kind)
+		if err != nil {
+			return nil, err
+		}
+		return profile.Models(context.Background(), logger)
+	}
+}
+
 // NewPick returns the Pick function of Options. It runs the picker on in and
-// out with discovery through run, and logs each discovery error to logger.
-func NewPick(in io.Reader, out io.Writer, run Runner, logger *slog.Logger) func(Choice, bool) (Choice, bool, error) {
+// out with the discovery of the harness profiles, and logs each discovery
+// error to logger.
+func NewPick(in io.Reader, out io.Writer, logger *slog.Logger) func(Choice, bool) (Choice, bool, error) {
 	return func(last Choice, hasLast bool) (Choice, bool, error) {
-		discover := logFailures(func(harness string) ([]string, error) { return Discover(harness, run) }, logger)
+		discover := logFailures(profileModels(logger), logger)
 		final, err := tea.NewProgram(NewPicker(last, hasLast, discover), tea.WithInput(in), tea.WithOutput(out)).Run()
 		if err != nil {
 			return Choice{}, false, err

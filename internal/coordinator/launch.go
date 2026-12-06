@@ -70,7 +70,7 @@ func Main(home, dir, guideText string, in io.Reader, out io.Writer) error {
 		Dir:    dir,
 		Name:   name,
 		Pane:   pane,
-		Pick:   NewPick(in, out, ExecRunner, logger.With("command", "hive", "agent_id", name)),
+		Pick:   NewPick(in, out, logger.With("command", "hive", "agent_id", name)),
 		Exec:   ExecHarness,
 		Guide:  guideText,
 		Now:    time.Now,

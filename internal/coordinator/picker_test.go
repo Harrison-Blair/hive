@@ -281,7 +281,7 @@ func TestPickerLoadingEscGoesBackAndDropsTheLateList(t *testing.T) {
 
 func TestPickerRule4FailureShowsErrorAndTypedEntry(t *testing.T) {
 	for name, discover := range map[string]func(string) ([]string, error){
-		"error": fakeDiscover(nil, errors.New("opencode models: not found")),
+		"error": fakeDiscover(nil, errors.New("claude: no model list within 10s")),
 		"empty": fakeDiscover(nil, nil),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -293,7 +293,7 @@ func TestPickerRule4FailureShowsErrorAndTypedEntry(t *testing.T) {
 			if !strings.Contains(view(m), "│ model ▏") {
 				t.Fatalf("view = %q; want the typed-entry field", view(m))
 			}
-			if lines := strings.Split(view(m), "\n"); name == "error" && !strings.HasPrefix(lines[3], "│   opencode models: not found ") {
+			if lines := strings.Split(view(m), "\n"); name == "error" && !strings.HasPrefix(lines[3], "│   claude: no model list within 10s ") {
 				t.Fatalf("view = %q; want the error on the row under the failure line", view(m))
 			}
 			m = typeText(t, m, "claude-opus-5-5")
@@ -309,7 +309,7 @@ func TestPickerRule4FailureShowsErrorAndTypedEntry(t *testing.T) {
 }
 
 func TestPickerFailureFitsAnEightyColumnPane(t *testing.T) {
-	long := errors.New(`opencode models: exec: "opencode": executable file not found in $PATH`)
+	long := errors.New(`claude: initialize failed: Unsupported control request subtype: initialize`)
 	m := enterAndDiscover(t, NewPicker(Choice{}, false, fakeDiscover(nil, long)))
 	m = typeText(t, m, "claude-opus-5-5")
 	for line := range strings.SplitSeq(strings.TrimRight(view(m), "\n"), "\n") {
@@ -412,11 +412,11 @@ func TestPickerBoxLinesHaveOneWidth(t *testing.T) {
 }
 
 func TestPickerLogsTheFullDiscoveryErrorAndShowsItClipped(t *testing.T) {
-	long := errors.New(`opencode models: exec: "opencode": executable file not found in $PATH`)
+	long := errors.New(`claude: initialize failed: Unsupported control request subtype: initialize`)
 	var out bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&out, nil))
 	m := enterAndDiscover(t, NewPicker(Choice{}, false, logFailures(fakeDiscover(nil, long), logger)))
-	if !strings.Contains(view(m), `opencode models: exec: "opencode": executable file not …`) || strings.Contains(view(m), long.Error()) {
+	if !strings.Contains(view(m), `claude: initialize failed: Unsupported control request …`) || strings.Contains(view(m), long.Error()) {
 		t.Fatalf("view does not show the clipped error:\n%s", view(m))
 	}
 	var event map[string]any

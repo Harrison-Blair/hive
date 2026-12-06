@@ -34,9 +34,11 @@ missing and never deletes its files.
 - Linux on amd64 or arm64.
 - [herdr](https://herdr.dev) 0.9.5 (protocol 22).
 - Git.
-- At least one harness: `claude`, `codex`, or `pi`. The picker lists models
-  with `pi --list-models` (pi and codex) and `opencode models` (claude). When
-  that fails, type the model name.
+- At least one harness: `claude`, `codex`, or `pi`. The picker asks the CLI
+  of the chosen harness for its models: claude with one `initialize` request
+  in stream-JSON mode, codex with `model/list` of `codex app-server`, and pi
+  with `pi --list-models`. When the CLI gives no list within 10 s, type the
+  model name.
 - Go 1.27.2 or newer, only to build hive from source with `go install`.
 
 ## Install
