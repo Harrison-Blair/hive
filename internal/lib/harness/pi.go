@@ -1,14 +1,18 @@
 package harness
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Harrison-Blair/hive/internal/guide"
@@ -106,4 +110,46 @@ func (p piProfile) Deliver(ctx context.Context, paneID, _, text string, logger *
 		return fmt.Errorf("write to the message socket %s: %w", path, err)
 	}
 	return nil
+}
+
+// Models runs pi --list-models and returns each row of its table as
+// provider/model. An exit status that is not zero and an empty table are
+// errors. It drops the standard error, where pi writes its pattern warnings.
+func (piProfile) Models(ctx context.Context, logger *slog.Logger) ([]string, error) {
+	started := time.Now()
+	args := []string{"--list-models"}
+	ctx, cancel := context.WithTimeout(ctx, modelsTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "pi", args...)
+	// A child of pi can keep the output pipe open after the kill.
+	cmd.WaitDelay = exitWait
+	out, err := cmd.Output()
+	var models []string
+	switch {
+	case ctx.Err() != nil:
+		err = fmt.Errorf("pi: no model list within %s", modelsTimeout)
+	case err != nil:
+		err = fmt.Errorf("pi --list-models: %w", err)
+	default:
+		if models = piTable(out); len(models) == 0 {
+			err = errors.New("pi --list-models: no models")
+		}
+	}
+	logProcess(logger, "pi", args, started, len(models), err)
+	return models, err
+}
+
+// piTable returns provider/model for each table row of pi --list-models. It
+// skips the header row and each line with fewer than two columns.
+func piTable(out []byte) []string {
+	var models []string
+	scanner := bufio.NewScanner(bytes.NewReader(out))
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 2 || (fields[0] == "provider" && fields[1] == "model") {
+			continue
+		}
+		models = append(models, fields[0]+"/"+fields[1])
+	}
+	return models
 }

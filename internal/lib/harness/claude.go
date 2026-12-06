@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -104,3 +106,71 @@ func (p claudeProfile) Deliver(ctx context.Context, paneID, sender, text string,
 
 // InboxArgs returns nil: the native message path of Claude Code needs no file.
 func (claudeProfile) InboxArgs(string) ([]string, error) { return nil, nil }
+
+// claudeModelArgs start Claude Code for one initialize exchange: with the
+// login kept, no settings file, no tool, no MCP server, and no saved session.
+var claudeModelArgs = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+	"--no-session-persistence", "--tools", "", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", ""}
+
+// claudeRequestID is the request ID of the initialize control request.
+const claudeRequestID = "hive-models-1"
+
+// Models sends one initialize control request to Claude Code and returns the
+// models of its control response, in the order of Claude Code. The text of a
+// row is its full model ID, resolvedModel. It is value when resolvedModel is
+// absent or empty, or when value starts with resolvedModel, for example
+// claude-fable-5-2[1m]. A row with the text of an earlier row is dropped.
+func (claudeProfile) Models(ctx context.Context, logger *slog.Logger) ([]string, error) {
+	return discover(ctx, logger, "claude", claudeModelArgs, claudeTalk)
+}
+
+func claudeTalk(ex *exchange) ([]string, error) {
+	request := map[string]any{"type": "control_request", "request_id": claudeRequestID, "request": map[string]string{"subtype": "initialize"}}
+	if err := ex.send(request); err != nil {
+		return nil, err
+	}
+	type reply struct {
+		Response struct {
+			Subtype   string `json:"subtype"`
+			RequestID string `json:"request_id"`
+			Error     string `json:"error"`
+			Response  struct {
+				Models []struct {
+					Value         string `json:"value"`
+					ResolvedModel string `json:"resolvedModel"`
+				} `json:"models"`
+			} `json:"response"`
+		} `json:"response"`
+	}
+	var answer reply
+	if _, err := ex.await(func(raw json.RawMessage) bool {
+		var candidate reply
+		if json.Unmarshal(raw, &candidate) != nil || candidate.Response.RequestID != claudeRequestID {
+			return false
+		}
+		answer = candidate
+		return true
+	}); err != nil {
+		return nil, err
+	}
+	if answer.Response.Subtype != "success" {
+		return nil, fmt.Errorf("initialize failed: %s", answer.Response.Error)
+	}
+	var models []string
+	for _, row := range answer.Response.Response.Models {
+		text := row.ResolvedModel
+		if text == "" || strings.HasPrefix(row.Value, text) {
+			text = row.Value
+		}
+		if text == "" {
+			return nil, errors.New("a model row has no name")
+		}
+		if !slices.Contains(models, text) {
+			models = append(models, text)
+		}
+	}
+	if len(models) == 0 {
+		return nil, errors.New("the reply has no models")
+	}
+	return models, nil
+}

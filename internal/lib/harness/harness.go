@@ -33,6 +33,11 @@ type Profile interface {
 	// home and returns its start arguments. It returns nil when the harness
 	// needs none.
 	InboxArgs(home string) ([]string, error)
+	// Models asks the CLI of the harness for its model names, in the order of
+	// the CLI. One call ends within 10 s. It fails with the cause when the
+	// CLI gives no list. It writes one log event "external process" to
+	// logger.
+	Models(ctx context.Context, logger *slog.Logger) ([]string, error)
 }
 
 // Trust is the trust dialog result of one harness (decision 13 of the
