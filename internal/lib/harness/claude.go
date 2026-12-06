@@ -158,8 +158,9 @@ func claudeTalk(ex *exchange) ([]string, error) {
 	}
 	var models []string
 	for _, row := range answer.Response.Response.Models {
+		// An absent or empty resolvedModel is a prefix of each value.
 		text := row.ResolvedModel
-		if text == "" || strings.HasPrefix(row.Value, text) {
+		if strings.HasPrefix(row.Value, text) {
 			text = row.Value
 		}
 		if text == "" {

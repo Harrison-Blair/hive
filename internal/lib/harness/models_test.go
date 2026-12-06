@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -273,6 +274,7 @@ func TestDiscoverWaitsForTheExitAfterTheReply(t *testing.T) {
 func TestDiscoverEndsWhenAChildHoldsTheOutput(t *testing.T) {
 	notes := installFake(t, "fake", "child-holds")
 	t.Cleanup(func() { killNote(t, notes, "child") })
+	fds := openFiles(t)
 	started := time.Now()
 	rows, err := discover(context.Background(), nil, "fake", nil, echoTalk)
 	elapsed := time.Since(started)
@@ -283,6 +285,20 @@ func TestDiscoverEndsWhenAChildHoldsTheOutput(t *testing.T) {
 		t.Fatalf("elapsed = %s; want at most 1.8s", elapsed)
 	}
 	waitGone(t, notes, "pid")
+	// hive closes its end of the output that the child still holds.
+	if after := openFiles(t); after != fds {
+		t.Fatalf("open files = %d after the discovery; want %d", after, fds)
+	}
+}
+
+// openFiles returns the number of open files of the test process.
+func openFiles(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(entries)
 }
 
 // A complete reply is the result, also when the CLI exits with an error after

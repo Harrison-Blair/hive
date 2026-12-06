@@ -239,3 +239,29 @@ func TestPiModelsStopsAtTheLimit(t *testing.T) {
 	}
 	waitGone(t, notes, "pid")
 }
+
+func init() {
+	fakeScenarios["pi-silent-child"] = func(f *fakeCLI) int {
+		f.child()
+		time.Sleep(30 * time.Second)
+		return 0
+	}
+}
+
+// C26 for pi: a child of pi holds the output at the limit.
+func TestPiModelsEndsAtTheLimitWhenAChildHoldsTheOutput(t *testing.T) {
+	shorten(t, &modelsTimeout, 200*time.Millisecond)
+	shorten(t, &exitWait, 300*time.Millisecond)
+	notes := installFake(t, "pi", "pi-silent-child")
+	t.Cleanup(func() { killNote(t, notes, "child") })
+	started := time.Now()
+	_, err := piModels(t, nil)
+	elapsed := time.Since(started)
+	if err == nil || err.Error() != "pi: no model list within 200ms" {
+		t.Fatalf("err = %v; want pi: no model list within 200ms", err)
+	}
+	if elapsed > 1200*time.Millisecond {
+		t.Fatalf("elapsed = %s; want at most 1.2s", elapsed)
+	}
+	waitGone(t, notes, "pid")
+}
