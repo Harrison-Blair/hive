@@ -665,3 +665,19 @@ func TestRunStartsAModelOfTheNativeClaudeList(t *testing.T) {
 		})
 	}
 }
+
+// C14: the saved choice is a typed alias, here fable, which is part of the
+// text of each row. No row of the native Claude list has the mark, and the
+// cursor is on the first row.
+func TestPickerMarksNoNativeRowForATypedAlias(t *testing.T) {
+	fakeClaudeCLI(t)
+	last := Choice{Harness: "claude", Model: "fable"}
+	m := enterAndDiscover(t, NewPicker(last, true, profileModels(slog.New(slog.NewTextHandler(io.Discard, nil)))))
+	screen := view(m)
+	if strings.Contains(screen, "✓ last") {
+		t.Fatalf("a row has ✓ last; want none:\n%s", screen)
+	}
+	if line := lineWith(t, screen, "▸"); !strings.Contains(line, "▸ claude-fable-5-2 ") {
+		t.Fatalf("cursor line = %q; want the first row claude-fable-5-2", line)
+	}
+}
