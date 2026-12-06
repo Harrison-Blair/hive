@@ -591,13 +591,14 @@ func TestRunFailsWhenTheScratchPlaceCannotBeMade(t *testing.T) {
 }
 
 // fakeClaudeCLI puts a claude script first on PATH. It replies to the
-// initialize request of hive with the rows fable → claude-fable-5-2 and
-// claude-fable-5-2[1m] → claude-fable-5-2, and else exits with 3.
+// initialize request of hive with the rows opus → claude-opus-5-5,
+// fable → claude-fable-5-2, and claude-fable-5-2[1m] → claude-fable-5-2, and
+// else exits with 3.
 func fakeClaudeCLI(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	reply := `{"type":"control_response","response":{"subtype":"success","request_id":"hive-models-1","response":{"models":[` +
-		`{"value":"fable","resolvedModel":"claude-fable-5-2"},{"value":"claude-fable-5-2[1m]","resolvedModel":"claude-fable-5-2"}]}}}`
+		`{"value":"opus","resolvedModel":"claude-opus-5-5"},{"value":"fable","resolvedModel":"claude-fable-5-2"},{"value":"claude-fable-5-2[1m]","resolvedModel":"claude-fable-5-2"}]}}}`
 	script := "#!/bin/sh\nIFS= read -r line\n" +
 		"case \"$line\" in *'\"request_id\":\"hive-models-1\"'*) ;; *) exit 3 ;; esac\n" +
 		"case \"$line\" in *'\"subtype\":\"initialize\"'*) ;; *) exit 3 ;; esac\n" +
@@ -610,7 +611,7 @@ func fakeClaudeCLI(t *testing.T) {
 }
 
 // C13 and C20: a native Claude reply, through the picker with the saved
-// choice claude-fable-5-2, to the start of the harness.
+// choice claude-fable-5-2 on the second row, to the start of the harness.
 func TestRunStartsAModelOfTheNativeClaudeList(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -634,6 +635,10 @@ func TestRunStartsAModelOfTheNativeClaudeList(t *testing.T) {
 					if strings.Contains(line, "claude-fable-5-2") {
 						rows = append(rows, line)
 					}
+				}
+				first := lineWith(t, view(m), "claude-opus-5-5")
+				if strings.Contains(first, "▸") || strings.Contains(first, "✓ last") {
+					t.Fatalf("first row = %q; want no cursor and no mark on claude-opus-5-5\n%s", first, view(m))
 				}
 				if len(rows) != 2 || !strings.Contains(rows[0], "▸ claude-fable-5-2 ") || !strings.Contains(rows[0], "✓ last") ||
 					strings.Contains(rows[1], "▸") || strings.Contains(rows[1], "✓ last") || !strings.Contains(rows[1], "claude-fable-5-2[1m]") {
@@ -667,7 +672,7 @@ func TestRunStartsAModelOfTheNativeClaudeList(t *testing.T) {
 }
 
 // C14: the saved choice is a typed alias, here fable, which is part of the
-// text of each row. No row of the native Claude list has the mark, and the
+// text of two rows. No row of the native Claude list has the mark, and the
 // cursor is on the first row.
 func TestPickerMarksNoNativeRowForATypedAlias(t *testing.T) {
 	fakeClaudeCLI(t)
@@ -677,8 +682,8 @@ func TestPickerMarksNoNativeRowForATypedAlias(t *testing.T) {
 	if strings.Contains(screen, "✓ last") {
 		t.Fatalf("a row has ✓ last; want none:\n%s", screen)
 	}
-	if line := lineWith(t, screen, "▸"); !strings.Contains(line, "▸ claude-fable-5-2 ") {
-		t.Fatalf("cursor line = %q; want the first row claude-fable-5-2", line)
+	if line := lineWith(t, screen, "▸"); !strings.Contains(line, "▸ claude-opus-5-5 ") {
+		t.Fatalf("cursor line = %q; want the first row claude-opus-5-5", line)
 	}
 }
 
