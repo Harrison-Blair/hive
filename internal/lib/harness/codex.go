@@ -170,7 +170,9 @@ func codexTalk(ex *exchange) ([]string, error) {
 			var reply struct {
 				ID json.RawMessage `json:"id"`
 			}
-			return json.Unmarshal(raw, &reply) == nil && string(reply.ID) == want
+			// A value of another form has no ID.
+			_ = json.Unmarshal(raw, &reply)
+			return string(reply.ID) == want
 		})
 		if err != nil {
 			return err

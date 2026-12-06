@@ -347,3 +347,15 @@ func TestModelsFailWhenTheCLIIsMissing(t *testing.T) {
 		})
 	}
 }
+
+// G6: the reply comes before the limit, and the exit wait runs past it. The
+// list stays the result.
+func TestDiscoverKeepsAReplyWhenTheExitWaitPassesTheLimit(t *testing.T) {
+	shorten(t, &modelsTimeout, 300*time.Millisecond)
+	notes := installFake(t, "fake", "stay")
+	rows, err := discover(context.Background(), nil, "fake", nil, echoTalk)
+	if err != nil || !slices.Equal(rows, []string{"a"}) {
+		t.Fatalf("rows = %v, err = %v; want [a]", rows, err)
+	}
+	waitGone(t, notes, "pid")
+}

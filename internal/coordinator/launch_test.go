@@ -681,3 +681,11 @@ func TestPickerMarksNoNativeRowForATypedAlias(t *testing.T) {
 		t.Fatalf("cursor line = %q; want the first row claude-fable-5-2", line)
 	}
 }
+
+// The picker discovery fails with the Lookup error for an unknown harness.
+func TestProfileModelsFailsForAnUnknownHarness(t *testing.T) {
+	_, err := profileModels(slog.New(slog.NewTextHandler(io.Discard, nil)))("vim")
+	if err == nil || !strings.HasPrefix(err.Error(), "unknown harness: vim") {
+		t.Fatalf("err = %v; want the unknown harness error", err)
+	}
+}

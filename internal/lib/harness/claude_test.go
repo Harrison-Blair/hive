@@ -214,6 +214,7 @@ func TestClaudeModelsFailures(t *testing.T) {
 		{"C7 no rows", claudeSuccess(), "claude: the reply has no models"},
 		{"C7 no models field", `{"type":"control_response","response":{"subtype":"success","request_id":"{{ID}}","response":{}}}`, "claude: the reply has no models"},
 		{"C12 row with no name", claudeSuccess(claudeRow{"", ""}), "claude: a model row has no name"},
+		{"C12 reply of an unknown form", `{"type":"control_response","response":{"subtype":"success","request_id":"{{ID}}","response":{"models":{"SECRET":1}}}}`, "claude: the initialize reply has an unknown form"},
 		{"C8 error reply", `{"type":"control_response","response":{"subtype":"error","request_id":"{{ID}}","error":"the error message","error_code":"SECRET-CODE"}}`, "claude: initialize failed: the error message"},
 	}
 	for _, tc := range cases {

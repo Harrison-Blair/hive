@@ -129,12 +129,24 @@ func claudeTalk(ex *exchange) ([]string, error) {
 	if err := ex.send(request); err != nil {
 		return nil, err
 	}
-	type reply struct {
+	raw, err := ex.await(func(raw json.RawMessage) bool {
+		var reply struct {
+			Response struct {
+				RequestID string `json:"request_id"`
+			} `json:"response"`
+		}
+		// A value of another form has no request ID.
+		_ = json.Unmarshal(raw, &reply)
+		return reply.Response.RequestID == claudeRequestID
+	})
+	if err != nil {
+		return nil, err
+	}
+	var answer struct {
 		Response struct {
-			Subtype   string `json:"subtype"`
-			RequestID string `json:"request_id"`
-			Error     string `json:"error"`
-			Response  struct {
+			Subtype  string `json:"subtype"`
+			Error    string `json:"error"`
+			Response struct {
 				Models []struct {
 					Value         string `json:"value"`
 					ResolvedModel string `json:"resolvedModel"`
@@ -142,16 +154,8 @@ func claudeTalk(ex *exchange) ([]string, error) {
 			} `json:"response"`
 		} `json:"response"`
 	}
-	var answer reply
-	if _, err := ex.await(func(raw json.RawMessage) bool {
-		var candidate reply
-		if json.Unmarshal(raw, &candidate) != nil || candidate.Response.RequestID != claudeRequestID {
-			return false
-		}
-		answer = candidate
-		return true
-	}); err != nil {
-		return nil, err
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return nil, errors.New("the initialize reply has an unknown form")
 	}
 	if answer.Response.Subtype != "success" {
 		return nil, fmt.Errorf("initialize failed: %s", answer.Response.Error)
