@@ -12,7 +12,7 @@ catalogue of opencode, not the models of the Claude account. When opencode
 prints no such row, or opencode is not installed, the Claude list fails.
 
 **Summary:** On 2026-12-06 `opencode models` printed no `opencode/claude-*`
-row. The picker logged `opencode models: no models for claude` 8 times in
+row. The picker logged `opencode models: no models for claude` at least 8 times in
 `~/.hive/logs/2026-12-06.jsonl`, and the user typed the model each time.
 
 **Reproduction steps:**
