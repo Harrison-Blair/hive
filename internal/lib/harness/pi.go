@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Harrison-Blair/hive/internal/guide"
@@ -121,12 +122,19 @@ func (piProfile) Models(ctx context.Context, logger *slog.Logger) ([]string, err
 	ctx, cancel := context.WithTimeout(ctx, modelsTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "pi", args...)
+	// Only a kill at the limit gives the limit cause. A pi that ended before
+	// the limit keeps its own result.
+	var limited atomic.Bool
+	cmd.Cancel = func() error {
+		limited.Store(true)
+		return cmd.Process.Kill()
+	}
 	// A child of pi can keep the output pipe open after the kill.
 	cmd.WaitDelay = exitWait
 	out, err := cmd.Output()
 	var models []string
 	switch {
-	case ctx.Err() != nil:
+	case limited.Load():
 		err = fmt.Errorf("pi: no model list within %s", modelsTimeout)
 	case err != nil:
 		err = fmt.Errorf("pi --list-models: %w", err)

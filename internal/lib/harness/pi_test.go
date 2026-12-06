@@ -248,6 +248,30 @@ func init() {
 	}
 }
 
+func init() {
+	// pi-fail-child prints a table, starts a child that holds the output, and
+	// exits with status 1.
+	fakeScenarios["pi-fail-child"] = func(f *fakeCLI) int {
+		f.write("provider  model")
+		f.write("anthropic  claude-x")
+		f.child()
+		return 1
+	}
+}
+
+// Finding 1 of review round 1, in pi: pi exits with status 1 before the limit,
+// and its child holds the output past the limit. The exit status stays the
+// cause.
+func TestPiModelsKeepsTheExitStatusWhenTheOutputPassesTheLimit(t *testing.T) {
+	shorten(t, &modelsTimeout, 200*time.Millisecond)
+	notes := installFake(t, "pi", "pi-fail-child")
+	t.Cleanup(func() { killNote(t, notes, "child") })
+	_, err := piModels(t, nil)
+	if err == nil || err.Error() != "pi --list-models: exit status 1" {
+		t.Fatalf("err = %v; want pi --list-models: exit status 1", err)
+	}
+}
+
 // C26 for pi: a child of pi holds the output at the limit.
 func TestPiModelsEndsAtTheLimitWhenAChildHoldsTheOutput(t *testing.T) {
 	shorten(t, &modelsTimeout, 200*time.Millisecond)

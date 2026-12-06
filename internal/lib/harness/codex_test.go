@@ -151,9 +151,10 @@ type codexScript struct {
 // codexStep is one model/list request: the cursor that the request must
 // carry ("" for none), the lines of the reply, and Hang to never reply.
 type codexStep struct {
-	Cursor string   `json:"cursor"`
-	Lines  []string `json:"lines"`
-	Hang   bool     `json:"hang"`
+	Cursor  string   `json:"cursor"`
+	Lines   []string `json:"lines"`
+	Hang    bool     `json:"hang"`
+	DelayMS int      `json:"delay_ms"`
 }
 
 func init() {
@@ -208,6 +209,8 @@ func init() {
 				return 3
 			}
 			ids = append(ids, request["id"])
+			f.note(fmt.Sprintf("page-%d", len(ids)-1), "requested")
+			time.Sleep(time.Duration(step.DelayMS) * time.Millisecond)
 			if step.Hang {
 				time.Sleep(30 * time.Second)
 				return 0
@@ -358,6 +361,36 @@ func TestCodexModelsFailures(t *testing.T) {
 				t.Fatalf("log holds reply data: %s", buf)
 			}
 		})
+	}
+}
+
+// C8 and finding 1 of review round 1, for Codex: a model/list error before
+// the limit stays the cause when the exit wait passes the limit.
+func TestCodexModelsKeepsAnErrorReplyWhenTheExitWaitPassesTheLimit(t *testing.T) {
+	shorten(t, &modelsTimeout, 500*time.Millisecond)
+	notes := fakeCodexApp(t, codexScript{Init: []string{codexInitOK}, Pages: []codexStep{{Lines: []string{codexError("explicit list failure")}}}})
+	t.Setenv("HIVE_FAKE_STAY", "1")
+	_, err := codexModels(t, nil)
+	if err == nil || err.Error() != "codex: model/list failed: explicit list failure" {
+		t.Fatalf("err = %v; want the error message field of the reply", err)
+	}
+	waitGone(t, notes, "pid")
+}
+
+// C10 and finding 3 of review round 1: one limit for all pages. Each page is
+// within the limit alone, and the two together are not.
+func TestCodexModelsHasOneLimitForAllPages(t *testing.T) {
+	shorten(t, &modelsTimeout, 600*time.Millisecond)
+	notes := fakeCodexApp(t, codexScript{Init: []string{codexInitOK}, Pages: []codexStep{
+		{DelayMS: 400, Lines: []string{codexPage("cursor-1", "gpt-6.2-sol")}},
+		{Cursor: "cursor-1", DelayMS: 400, Lines: []string{codexPage("", "gpt-6-sol")}},
+	}})
+	models, err := codexModels(t, nil)
+	if err == nil || err.Error() != "codex: no model list within 600ms" || models != nil {
+		t.Fatalf("models = %v, err = %v; want the limit error and no rows", models, err)
+	}
+	if readNote(t, notes, "page-2") != "requested" {
+		t.Fatal("the fake did not get the second model/list request")
 	}
 }
 

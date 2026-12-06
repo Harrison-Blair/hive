@@ -74,9 +74,13 @@ func (f *fakeCLI) read() map[string]any {
 // write prints one line.
 func (f *fakeCLI) write(line string) { _, _ = fmt.Fprintln(f.out, line) }
 
-// waitEOF blocks until hive closes the input of the fake.
+// waitEOF blocks until hive closes the input of the fake. With
+// HIVE_FAKE_STAY set, the fake then stays for 30 s.
 func (f *fakeCLI) waitEOF() {
 	for f.read() != nil {
+	}
+	if os.Getenv("HIVE_FAKE_STAY") != "" {
+		time.Sleep(30 * time.Second)
 	}
 }
 

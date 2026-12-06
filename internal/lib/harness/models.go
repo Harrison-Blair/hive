@@ -71,17 +71,20 @@ func (e *exchange) await(match func(json.RawMessage) bool) (json.RawMessage, err
 }
 
 // discover starts binary with args in the working directory and the
-// environment of hive, and lets talk do the exchange. One discovery ends
-// within modelsTimeout. After talk, it closes the input of the CLI, waits at
-// most exitWait for its exit, and then stops it. A complete reply is the
-// result, also when the CLI fails after it. It writes one log event
-// "external process" with the number of rows.
+// environment of hive, and lets talk do the exchange. The CLI has
+// modelsTimeout from its start to give the last reply. After talk, it closes
+// the input of the CLI, waits at most exitWait for its exit, and then stops
+// it. So one discovery takes at most modelsTimeout plus exitWait. A complete
+// reply is the result, also when the CLI fails after it. It writes one log
+// event "external process" with the number of rows.
 func discover(ctx context.Context, logger *slog.Logger, binary string, args []string, talk func(*exchange) ([]string, error)) ([]string, error) {
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, modelsTimeout)
 	defer cancel()
 	rows, err := run(ctx, binary, args, talk)
-	if err != nil && ctx.Err() != nil {
+	// The exchange decides the cause: a reply that came before the limit
+	// stays the result or the cause, also when the stop passes the limit.
+	if errors.Is(err, errLimit) {
 		err = fmt.Errorf("no model list within %s", modelsTimeout)
 	}
 	if err != nil {
@@ -119,7 +122,7 @@ func run(ctx context.Context, binary string, args []string, talk func(*exchange)
 	done := make(chan struct{})
 	go read(output, messages, done)
 	rows, err := talk(&exchange{ctx: ctx, input: input, messages: messages})
-	stop(cmd, input, output, exited, ctx.Err() == nil)
+	stop(cmd, input, output, exited, !errors.Is(err, errLimit))
 	close(done)
 	return rows, err
 }

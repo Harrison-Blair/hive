@@ -34,8 +34,9 @@ type Profile interface {
 	// needs none.
 	InboxArgs(home string) ([]string, error)
 	// Models asks the CLI of the harness for its model names, in the order of
-	// the CLI. One call ends within 10 s. It fails with the cause when the
-	// CLI gives no list. It writes one log event "external process" to
+	// the CLI. The CLI has 10 s from its start to give the list. Then Models
+	// waits at most 1 s for the exit of the CLI. It fails with the cause when
+	// the CLI gives no list. It writes one log event "external process" to
 	// logger.
 	Models(ctx context.Context, logger *slog.Logger) ([]string, error)
 }

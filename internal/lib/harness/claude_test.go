@@ -245,6 +245,27 @@ func TestClaudeModelsIgnoresOtherMessages(t *testing.T) {
 	}
 }
 
+// C8 and finding 1 of review round 1: an error reply before the limit stays
+// the cause when the wait for the exit of the CLI passes the limit.
+func TestClaudeModelsKeepsAnErrorReplyWhenTheExitWaitPassesTheLimit(t *testing.T) {
+	shorten(t, &modelsTimeout, 500*time.Millisecond)
+	notes := fakeClaude(t, `{"type":"control_response","response":{"subtype":"error","request_id":"{{ID}}","error":"explicit init failure"}}`)
+	t.Setenv("HIVE_FAKE_STAY", "1")
+	logger, buf := jsonLogger()
+	_, err := claudeModels(t, logger)
+	if err == nil || err.Error() != "claude: initialize failed: explicit init failure" {
+		t.Fatalf("err = %v; want the error message field of the reply", err)
+	}
+	events := logEvents(t, buf, "external process")
+	if len(events) != 1 || events[0]["error"] != "claude: initialize failed: explicit init failure" {
+		t.Fatalf("events = %v; want the error message field", events)
+	}
+	if strings.Contains(buf.String(), "no model list within") {
+		t.Fatalf("log holds the limit cause: %s", buf)
+	}
+	waitGone(t, notes, "pid")
+}
+
 // C28: the log holds no reply data, except the error message field.
 func TestClaudeModelsLogsNoReplyData(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
