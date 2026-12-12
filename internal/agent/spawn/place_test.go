@@ -1,6 +1,7 @@
 package spawn
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -274,8 +275,20 @@ func directoryInCaller(t *testing.T, fake *agenttest.Herdr, home, dir string, ca
 	if record.Cwd != dir || record.Worktree != "" {
 		t.Fatalf("record = %+v; want cwd %s and no worktree", record, dir)
 	}
-	if !hasEffect(envelope, output.Effect{Resource: "tab", Path: pane.TabID, Action: "created"}) {
-		t.Fatalf("effects = %+v; want tab created %s", envelope.Effects, pane.TabID)
+	var effects []output.Effect
+	for _, effect := range envelope.Effects {
+		if effect.Resource != "directory" {
+			effects = append(effects, effect)
+		}
+	}
+	want := []output.Effect{
+		{Resource: "tab", Path: pane.TabID, Action: "created"},
+		{Resource: "agent", Path: pane.ID, Action: "started"},
+		{Resource: "record", Path: "agents/kid.json", Action: "written"},
+		{Resource: "agent", Path: pane.ID, Action: "prompted"},
+	}
+	if !slices.Equal(effects, want) {
+		t.Fatalf("effects = %+v; want the scratch place and then %+v", envelope.Effects, want)
 	}
 	if slices.Contains(fake.Methods(), "tab.rename") {
 		t.Fatalf("requests = %q; want no tab.rename for a tab that tab.create labels", fake.Methods())
@@ -372,13 +385,15 @@ func TestSpawnDirectoryIgnoresTheOpenWorkspaceOfAnotherCheckout(t *testing.T) {
 // a D with no workspace. Each subtest has one signal of the builder workspace:
 // the workspace that herdr has open on the checkout, with no shell in D, or a
 // pane with its shell in D in a workspace that is not open on the checkout.
-// An unrelated workspace comes first, so the first workspace is wrong.
+// An unrelated workspace comes first, so the first workspace is wrong. Each
+// setup gets a new repository and returns D, the builder workspace, and the
+// caller pane.
 func TestSpawnDirectoryUsesTheWorkspaceOfDBeforeTheCaller(t *testing.T) {
 	for _, test := range []struct {
 		name  string
-		setup func(t *testing.T, fake *agenttest.Herdr, home, dir string) (string, string)
+		setup func(t *testing.T, fake *agenttest.Herdr, repo string) (string, string, string)
 	}{
-		{"checkout open as a workspace", func(t *testing.T, fake *agenttest.Herdr, home, dir string) (string, string) {
+		{"checkout open as a workspace", func(t *testing.T, fake *agenttest.Herdr, dir string) (string, string, string) {
 			// The builder ran cd src: herdr still has the workspace open on
 			// the checkout, and no shell is at its root.
 			src := filepath.Join(dir, "src")
@@ -389,12 +404,29 @@ func TestSpawnDirectoryUsesTheWorkspaceOfDBeforeTheCaller(t *testing.T) {
 			fake.AddPane(builderWS.ID, src)
 			fake.ClosePane(root.ID)
 			_, coordinator := fake.AddWorkspace("coordinator", "", false)
-			return builderWS.ID, coordinator.ID
+			return dir, builderWS.ID, coordinator.ID
 		}},
-		{"pane with its shell in D", func(t *testing.T, fake *agenttest.Herdr, home, dir string) (string, string) {
+		{"linked checkout open as a workspace after the main checkout", func(t *testing.T, fake *agenttest.Herdr, repo string) (string, string, string) {
+			// spawn --branch opened the main checkout and the linked checkout
+			// of the builder, and the builder ran cd src. worktree.list gives
+			// the main checkout first.
+			linked := filepath.Join(t.TempDir(), "linked")
+			gitOut(t, "-C", repo, "worktree", "add", "-q", "-b", "linked", linked)
+			src := filepath.Join(linked, "src")
+			if err := os.Mkdir(src, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			fake.AddWorkspace("main checkout", repo, false)
+			builderWS, root := fake.AddWorkspace("builder", linked, true)
+			fake.AddPane(builderWS.ID, src)
+			fake.ClosePane(root.ID)
+			_, coordinator := fake.AddWorkspace("coordinator", "", false)
+			return linked, builderWS.ID, coordinator.ID
+		}},
+		{"pane with its shell in D", func(t *testing.T, fake *agenttest.Herdr, dir string) (string, string, string) {
 			builderWS, _ := fake.AddWorkspace("builder", "", false)
 			fake.AddPane(builderWS.ID, dir)
-			return builderWS.ID, "w9:p9"
+			return dir, builderWS.ID, "w9:p9"
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -402,9 +434,9 @@ func TestSpawnDirectoryUsesTheWorkspaceOfDBeforeTheCaller(t *testing.T) {
 			home := agenttest.Home(t)
 			repo := agenttest.GitRepo(t)
 			fake.AddWorkspace("other project", t.TempDir(), false)
-			builderWS, callerPane := test.setup(t, fake, home, repo)
+			dir, builderWS, callerPane := test.setup(t, fake, repo)
 			options := base("kid")
-			options.CallerPane, options.Directory = callerPane, repo
+			options.CallerPane, options.Directory = callerPane, dir
 			if envelope := spawnRun(t, home, options); envelope.Outcome != output.OutcomeOK {
 				t.Fatalf("envelope = %+v", envelope)
 			}
@@ -412,11 +444,91 @@ func TestSpawnDirectoryUsesTheWorkspaceOfDBeforeTheCaller(t *testing.T) {
 				t.Fatalf("workspace.create = %+v; want none", creates)
 			}
 			tabs := fake.Requests("tab.create")
-			if len(tabs) != 1 || tabs[0].Params["workspace_id"] != builderWS || tabs[0].Params["cwd"] != repo {
-				t.Fatalf("tab.create = %+v; want a tab in the builder workspace %s", tabs, builderWS)
+			if len(tabs) != 1 || tabs[0].Params["workspace_id"] != builderWS || tabs[0].Params["cwd"] != dir || tabs[0].Params["label"] != "kid" {
+				t.Fatalf("tab.create = %+v; want a tab kid in the builder workspace %s", tabs, builderWS)
 			}
 			if gets := fake.Requests("pane.get"); len(gets) != 0 {
 				t.Fatalf("pane.get = %+v; want no caller lookup", gets)
+			}
+		})
+	}
+}
+
+// TestSpawnDirectoryFailsWhenHerdrCannotListTheWorkspaces proves that spawn
+// fails in phase workspace and starts nothing when herdr cannot tell whether
+// D has a workspace, for example when the connection to herdr breaks, so the
+// agent does not open in the caller workspace while D has one.
+func TestSpawnDirectoryFailsWhenHerdrCannotListTheWorkspaces(t *testing.T) {
+	for _, test := range []struct{ method, code, message, want string }{
+		{"worktree.list", "worktree_list_failed", "git failed", "worktree list"},
+		{"pane.list", "internal_error", "list failed", "pane list"},
+	} {
+		t.Run(test.method, func(t *testing.T) {
+			fake := agenttest.NewHerdr(t)
+			home := agenttest.Home(t)
+			repo := agenttest.GitRepo(t)
+			options := base("kid")
+			callerOutsideHive(fake, &options)
+			options.Directory = repo
+			fake.Fail(test.method, test.code, test.message)
+			envelope := spawnRun(t, home, options)
+			if envelope.Outcome != output.OutcomeFailed || envelope.Phase != "workspace" || !strings.Contains(errorText(envelope), test.want) || !strings.Contains(errorText(envelope), test.message) {
+				t.Fatalf("envelope = %+v; want failed in phase workspace with %q and %q", envelope, test.want, test.message)
+			}
+			for _, method := range []string{"pane.get", "workspace.create", "tab.create", "agent.start"} {
+				if got := len(fake.Requests(method)); got != 0 {
+					t.Fatalf("%s calls = %d; want 0", method, got)
+				}
+			}
+			if _, err := agent.Load(home, "kid"); err == nil {
+				t.Fatal("record of kid exists; want none")
+			}
+		})
+	}
+}
+
+// TestSpawnDirectoryLogsEachHerdrRequest proves that a --directory spawn logs
+// each herdr request that it makes, for a tab in the workspace of D and for a
+// tab in the workspace of the caller, so hive logs shows the placement.
+func TestSpawnDirectoryLogsEachHerdrRequest(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		setup func(t *testing.T, fake *agenttest.Herdr, options *Options)
+	}{
+		{"tab in the workspace of D", func(t *testing.T, fake *agenttest.Herdr, options *Options) {
+			dir := t.TempDir()
+			fake.AddWorkspace("builder", dir, false)
+			options.Directory = dir
+		}},
+		{"tab in the workspace of the caller", func(t *testing.T, fake *agenttest.Herdr, options *Options) {
+			callerOutsideHive(fake, options)
+			options.Directory = t.TempDir()
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fake := agenttest.NewHerdr(t)
+			home := agenttest.Home(t)
+			log := agenttest.NewLog(t)
+			options := base("kid")
+			options.Logger = log.Logger
+			test.setup(t, fake, &options)
+			if envelope := spawnRun(t, home, options); envelope.Outcome != output.OutcomeOK {
+				t.Fatalf("envelope = %+v", envelope)
+			}
+			// The fake answers ping without a record of the request.
+			var logged []string
+			for line := range strings.SplitSeq(log.Text(), "\n") {
+				var event map[string]any
+				if json.Unmarshal([]byte(line), &event) == nil && event["msg"] == "herdr request" && event["method"] != "ping" {
+					method, _ := event["method"].(string)
+					logged = append(logged, method)
+				}
+			}
+			received := fake.Methods()
+			slices.Sort(logged)
+			slices.Sort(received)
+			if !slices.Equal(logged, received) || !slices.Contains(logged, "tab.create") {
+				t.Fatalf("logged herdr requests = %q; want each request that herdr got: %q", logged, received)
 			}
 		})
 	}
