@@ -95,14 +95,19 @@ func placeInBranch(ctx context.Context, home string, options Options, env map[st
 // placeInDirectory places the agent in dir. It opens a tab in the herdr
 // workspace of dir: the workspace that herdr has open on the checkout at dir,
 // or else the workspace of a pane whose shell is in dir. When dir has no
-// workspace, it takes the root pane of a new workspace on dir.
-func placeInDirectory(ctx context.Context, home, dir, label string, env map[string]string, logger *slog.Logger, effects []output.Effect) (placement, string, error) {
+// workspace, it opens a tab with its shell in dir in the workspace of the
+// caller pane. Only a caller with no pane takes the root pane of a new
+// workspace on dir.
+func placeInDirectory(ctx context.Context, callerPane, dir, label string, env map[string]string, logger *slog.Logger, effects []output.Effect) (placement, string, error) {
 	workspace, err := workspaceOf(ctx, dir, logger)
 	if err != nil {
 		return placement{effects: effects}, "workspace", err
 	}
 	if workspace != "" {
 		return openTab(ctx, workspace, dir, label, env, logger, effects)
+	}
+	if callerPane != "" {
+		return placeInCaller(ctx, callerPane, dir, label, env, logger)
 	}
 	created, err := herdr.WorkspaceCreate(ctx, herdr.WorkspaceCreateParams{Cwd: dir, Env: env}, herdr.WithLogger(logger))
 	if err != nil {

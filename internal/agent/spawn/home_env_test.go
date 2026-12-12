@@ -31,6 +31,10 @@ var placements = []struct {
 	{"root pane of a new workspace of a directory", func(t *testing.T, fake *agenttest.Herdr, home string, options *Options) {
 		options.Directory = t.TempDir()
 	}},
+	{"new tab in the caller workspace for a directory", func(t *testing.T, fake *agenttest.Herdr, home string, options *Options) {
+		_, pane := fake.AddWorkspace("mine", "", false)
+		options.CallerPane, options.Directory = pane.ID, t.TempDir()
+	}},
 }
 
 // spawnIn spawns the agent kid with harness in the placement test and returns
