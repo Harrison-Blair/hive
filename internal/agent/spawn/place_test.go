@@ -423,9 +423,34 @@ func TestSpawnDirectoryUsesTheWorkspaceOfDBeforeTheCaller(t *testing.T) {
 			_, coordinator := fake.AddWorkspace("coordinator", "", false)
 			return linked, builderWS.ID, coordinator.ID
 		}},
+		{"linked checkout open as a workspace and a coordinator shell in D", func(t *testing.T, fake *agenttest.Herdr, repo string) (string, string, string) {
+			// The builder works in D/src. A shell in the coordinator workspace
+			// ran cd D to read the checkout. The open workspace of the
+			// checkout wins over that shell.
+			linked := filepath.Join(t.TempDir(), "linked")
+			gitOut(t, "-C", repo, "worktree", "add", "-q", "-b", "linked", linked)
+			src := filepath.Join(linked, "src")
+			if err := os.Mkdir(src, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			coordinatorWS, coordinator := fake.AddWorkspace("coordinator", "", false)
+			fake.AddPane(coordinatorWS.ID, linked)
+			builderWS, root := fake.AddWorkspace("builder", linked, true)
+			fake.AddPane(builderWS.ID, src)
+			fake.ClosePane(root.ID)
+			return linked, builderWS.ID, coordinator.ID
+		}},
 		{"pane with its shell in D", func(t *testing.T, fake *agenttest.Herdr, dir string) (string, string, string) {
 			builderWS, _ := fake.AddWorkspace("builder", "", false)
 			fake.AddPane(builderWS.ID, dir)
+			return dir, builderWS.ID, "w9:p9"
+		}},
+		{"two workspaces with a shell in D", func(t *testing.T, fake *agenttest.Herdr, dir string) (string, string, string) {
+			// The first pane of pane.list whose shell is in D wins.
+			builderWS, _ := fake.AddWorkspace("builder", "", false)
+			fake.AddPane(builderWS.ID, dir)
+			laterWS, _ := fake.AddWorkspace("later", "", false)
+			fake.AddPane(laterWS.ID, dir)
 			return dir, builderWS.ID, "w9:p9"
 		}},
 	} {
