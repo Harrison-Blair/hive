@@ -188,7 +188,7 @@ func launchAgent(ctx context.Context, home string, options Options, directory st
 	case options.Branch != "":
 		place, phase, err = placeInBranch(ctx, home, options, env, logger)
 	case directory != "":
-		place, phase, err = placeInDirectory(ctx, home, directory, options.Name, env, logger, nil)
+		place, phase, err = placeInDirectory(ctx, options.CallerPane, directory, options.Name, env, logger, nil)
 	default:
 		place, phase, err = placeInCaller(ctx, options.CallerPane, options.Cwd, options.Name, env, logger)
 	}
