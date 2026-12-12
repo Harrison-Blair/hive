@@ -61,6 +61,11 @@ func TestSpawnGivesTheAgentTheScratchPlace(t *testing.T) {
 		{"--directory", "some-dir", func(t *testing.T, fake *agenttest.Herdr, options *Options) {
 			options.Directory = namedDir(t, "Some Dir")
 		}},
+		{"--directory in the caller workspace", "some-dir", func(t *testing.T, fake *agenttest.Herdr, options *Options) {
+			_, pane := fake.AddWorkspace("mine", "", false)
+			options.CallerPane, options.Cwd = pane.ID, namedDir(t, "Caller Dir")
+			options.Directory = namedDir(t, "Some Dir")
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fake := agenttest.NewHerdr(t)

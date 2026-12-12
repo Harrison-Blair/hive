@@ -238,9 +238,18 @@ func callerOutsideHive(fake *agenttest.Herdr, options *Options) agenttest.Worksp
 	return *ws
 }
 
+// workspaceIDs returns the IDs of the workspaces of the fake, in order.
+func workspaceIDs(fake *agenttest.Herdr) []string {
+	var ids []string
+	for _, ws := range fake.Workspaces() {
+		ids = append(ids, ws.ID)
+	}
+	return ids
+}
+
 // directoryInCaller checks that the agent kid got a new tab in the caller
-// workspace with its shell in dir, and that hive made no workspace.
-func directoryInCaller(t *testing.T, fake *agenttest.Herdr, home, dir string, callerWS agenttest.Workspace, envelope output.Envelope) {
+// workspace with its shell in dir, and that the workspaces are still before.
+func directoryInCaller(t *testing.T, fake *agenttest.Herdr, home, dir string, callerWS agenttest.Workspace, before []string, envelope output.Envelope) {
 	t.Helper()
 	if envelope.Outcome != output.OutcomeOK {
 		t.Fatalf("envelope = %+v", envelope)
@@ -255,8 +264,8 @@ func directoryInCaller(t *testing.T, fake *agenttest.Herdr, home, dir string, ca
 	if len(tabs) != 1 || tabs[0].Params["workspace_id"] != callerWS.ID || tabs[0].Params["cwd"] != dir || tabs[0].Params["label"] != "kid" {
 		t.Fatalf("tab.create = %+v; want one tab kid in %s with cwd %s", tabs, callerWS.ID, dir)
 	}
-	if got := len(fake.Workspaces()); got != 1 {
-		t.Fatalf("workspaces = %+v; want only the caller workspace", fake.Workspaces())
+	if got := workspaceIDs(fake); !slices.Equal(got, before) {
+		t.Fatalf("workspaces = %q; want them unchanged: %q", got, before)
 	}
 	record, pane := paneOf(t, fake, home, "kid")
 	if pane.WorkspaceID != callerWS.ID || pane.Cwd != dir {
@@ -276,16 +285,19 @@ func directoryInCaller(t *testing.T, fake *agenttest.Herdr, home, dir string, ca
 // TestSpawnDirectoryOpensATabInTheWorkspaceOfTheCaller proves case 1 of the
 // plan: with no workspace on D and a caller pane that has no hive record, the
 // agent is a tab of the caller workspace with its shell in D, and the record
-// has no parent.
+// has no parent. An unrelated workspace comes before the caller workspace, so
+// a tab in the first workspace is wrong.
 func TestSpawnDirectoryOpensATabInTheWorkspaceOfTheCaller(t *testing.T) {
 	fake := agenttest.NewHerdr(t)
 	home := agenttest.Home(t)
 	dir := t.TempDir()
+	fake.AddWorkspace("other project", t.TempDir(), false)
 	options := base("kid")
 	callerWS := callerOutsideHive(fake, &options)
 	options.Directory = dir
+	before := workspaceIDs(fake)
 	envelope := spawnRun(t, home, options)
-	directoryInCaller(t, fake, home, dir, callerWS, envelope)
+	directoryInCaller(t, fake, home, dir, callerWS, before, envelope)
 	if record, _ := paneOf(t, fake, home, "kid"); record.Parent != "" {
 		t.Fatalf("parent = %q; want none for a caller pane with no record", record.Parent)
 	}
@@ -293,16 +305,19 @@ func TestSpawnDirectoryOpensATabInTheWorkspaceOfTheCaller(t *testing.T) {
 
 // TestSpawnDirectoryOpensATabForACheckoutWithNoWorkspace proves case 3 of
 // the plan: D is a checkout with no open workspace, and the agent is a tab of
-// the caller workspace, with no worktree.open.
+// the caller workspace, with no worktree.open. An unrelated workspace comes
+// before the caller workspace.
 func TestSpawnDirectoryOpensATabForACheckoutWithNoWorkspace(t *testing.T) {
 	fake := agenttest.NewHerdr(t)
 	home := agenttest.Home(t)
 	repo := agenttest.GitRepo(t)
+	fake.AddWorkspace("other project", t.TempDir(), false)
 	options := base("kid")
 	callerWS := caller(t, fake, home, &options)
 	options.Directory = repo
+	before := workspaceIDs(fake)
 	envelope := spawnRun(t, home, options)
-	directoryInCaller(t, fake, home, repo, callerWS, envelope)
+	directoryInCaller(t, fake, home, repo, callerWS, before, envelope)
 	if record, _ := paneOf(t, fake, home, "kid"); record.Parent != "boss" {
 		t.Fatalf("parent = %q; want boss", record.Parent)
 	}
@@ -331,18 +346,48 @@ func TestSpawnDirectoryFailsForAnUnknownCallerPane(t *testing.T) {
 	}
 }
 
+// TestSpawnDirectoryIgnoresTheOpenWorkspaceOfAnotherCheckout proves case 3
+// for a linked checkout: herdr lists the open workspace of the main checkout
+// beside the linked checkout D, which has no workspace, so the agent is a tab
+// of the caller workspace and not of the main checkout.
+func TestSpawnDirectoryIgnoresTheOpenWorkspaceOfAnotherCheckout(t *testing.T) {
+	fake := agenttest.NewHerdr(t)
+	home := agenttest.Home(t)
+	repo := agenttest.GitRepo(t)
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitOut(t, "-C", repo, "worktree", "add", "-q", "-b", "linked", linked)
+	fake.AddWorkspace("main checkout", repo, false)
+	options := base("kid")
+	callerWS := callerOutsideHive(fake, &options)
+	options.Directory = linked
+	before := workspaceIDs(fake)
+	envelope := spawnRun(t, home, options)
+	directoryInCaller(t, fake, home, linked, callerWS, before, envelope)
+}
+
 // TestSpawnDirectoryUsesTheWorkspaceOfDBeforeTheCaller proves case 2 of the
 // plan and R1 before R2: a reviewer that its coordinator starts in the
 // checkout of its builder joins the workspace of the builder, also when the
 // caller pane is unknown to herdr, because hive looks up the caller only for
-// a D with no workspace.
+// a D with no workspace. Each subtest has one signal of the builder workspace:
+// the workspace that herdr has open on the checkout, with no shell in D, or a
+// pane with its shell in D in a workspace that is not open on the checkout.
+// An unrelated workspace comes first, so the first workspace is wrong.
 func TestSpawnDirectoryUsesTheWorkspaceOfDBeforeTheCaller(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		setup func(t *testing.T, fake *agenttest.Herdr, home, dir string) (string, string)
 	}{
 		{"checkout open as a workspace", func(t *testing.T, fake *agenttest.Herdr, home, dir string) (string, string) {
-			builderWS, _ := fake.AddWorkspace("builder", dir, false)
+			// The builder ran cd src: herdr still has the workspace open on
+			// the checkout, and no shell is at its root.
+			src := filepath.Join(dir, "src")
+			if err := os.Mkdir(src, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			builderWS, root := fake.AddWorkspace("builder", dir, false)
+			fake.AddPane(builderWS.ID, src)
+			fake.ClosePane(root.ID)
 			_, coordinator := fake.AddWorkspace("coordinator", "", false)
 			return builderWS.ID, coordinator.ID
 		}},
@@ -356,6 +401,7 @@ func TestSpawnDirectoryUsesTheWorkspaceOfDBeforeTheCaller(t *testing.T) {
 			fake := agenttest.NewHerdr(t)
 			home := agenttest.Home(t)
 			repo := agenttest.GitRepo(t)
+			fake.AddWorkspace("other project", t.TempDir(), false)
 			builderWS, callerPane := test.setup(t, fake, home, repo)
 			options := base("kid")
 			options.CallerPane, options.Directory = callerPane, repo
