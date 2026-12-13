@@ -18,7 +18,7 @@ The entries from before the teardown are at the tag `pre-teardown`, below
 - [A message to a Claude coordinator can be lost with outcome ok](entries/send-lost-after-session-change.md) — hive agent send writes to the inbox socket and reports ok, but after the Claude session changed in the same process no message appeared
 - [An open hive agent graph fills the daily log](entries/graph-log-volume.md) — The graph refreshes each second and logs each herdr call, each git call, and each list result, so one open graph writes most of the daily log
 - [The old ID of a moved pane stops working after a herdr restart](entries/moved-pane-id-lost-after-restart.md) — herdr resolves the ID of a pane before a pane.move only until the server restarts, so a hive record of a moved agent then shows the agent as gone
-- [A Claude agent that herdr resumes can lack the hive start arguments](entries/resumed-claude-lacks-hive-settings.md) — After a herdr restart, herdr resumes Claude as claude --resume ID, probably without --settings crossSessionInbound, so hive agent send to it can fail
+- [A Claude agent that herdr resumes can lack the hive start arguments](entries/resumed-claude-lacks-hive-settings.md) — After a restart, herdr ran claude --resume ID without the hive settings, so hive agent send refused delivery
 - [A message to a busy Codex agent waits until its turn ends](entries/codex-message-waits-for-turn-end.md) — codex queue holds a hive agent send until the turn of the target ends, so a Codex agent that polls gets its reports in one late burst
 
 ## Resolved
