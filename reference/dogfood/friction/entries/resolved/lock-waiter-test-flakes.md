@@ -1,9 +1,9 @@
 ---
 title: "TestWithLockWaiterIsNotStarved fails at times in the full gate run"
 description: "The 100 ms waiter deadline can expire while the whole test suite runs in parallel"
-status: "Open"
+status: "Resolved 2026-12-13"
 opened: 2026-10-29
-decision: ""
+decision: "The holder signals each wait under the lock and keeps competing. The test requires ten waiter acquisitions within 100 holds and uses a five-second watchdog for each lock call."
 ---
 
 **Issue:** `TestWithLockWaiterIsNotStarved` gives the waiter a 100 ms deadline
