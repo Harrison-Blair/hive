@@ -22,10 +22,16 @@ func checkout(ctx context.Context, dir string, logger *slog.Logger) (string, str
 		out, err := cmd.Output()
 		if logger != nil {
 			attrs := []any{"component", "git", "cwd", dir, "args", args, "duration_ms", time.Since(start).Milliseconds()}
-			if err != nil {
+			level := gitLevel(ctx, args, stderr.String(), err)
+			switch {
+			case level == slog.LevelError && err != nil:
 				attrs = append(attrs, "error", err.Error())
+			case level == slog.LevelError:
+				attrs = append(attrs, "error", "git reported an error")
+			case err != nil:
+				attrs = append(attrs, "exit_code", cmd.ProcessState.ExitCode())
 			}
-			logger.Debug("git", attrs...)
+			logger.Log(ctx, level, "git", attrs...)
 		}
 		return strings.TrimSpace(string(out)), stderr.String(), err
 	}
@@ -58,4 +64,41 @@ func checkout(ctx context.Context, dir string, logger *slog.Logger) (string, str
 		return "checkout unavailable", ""
 	}
 	return "detached · " + commit, top
+}
+
+// Trace output can surround or repeat a diagnostic. Only Git's C-locale
+// diagnostic lines and the command result determine the level.
+func gitLevel(ctx context.Context, args []string, stderr string, err error) slog.Level {
+	code := 0
+	if err != nil {
+		exit, ok := err.(*exec.ExitError)
+		if !ok || ctx.Err() != nil {
+			return slog.LevelError
+		}
+		code = exit.ExitCode()
+	}
+	// A quiet symbolic-ref exits 1 on a detached HEAD.
+	expected := code == 0 || code == 1 && args[0] == "symbolic-ref"
+	level := slog.LevelDebug
+	for line := range strings.Lines(stderr) {
+		switch {
+		case strings.HasPrefix(line, "warning: "):
+			level = slog.LevelWarn
+		case strings.HasPrefix(line, "error: "):
+			return slog.LevelError
+		case strings.HasPrefix(line, "fatal: "):
+			// Outside a worktree, --show-toplevel exits 128. A broken
+			// gitdir link has a different fatal diagnostic.
+			outside := strings.HasPrefix(line, "fatal: not a git repository (or any ") ||
+				strings.TrimSpace(line) == "fatal: this operation must be run in a work tree"
+			if !outside || code != 128 || args[1] != "--is-inside-work-tree" {
+				return slog.LevelError
+			}
+			expected = true
+		}
+	}
+	if !expected {
+		return slog.LevelError
+	}
+	return level
 }

@@ -1,9 +1,9 @@
 ---
 title: "An open hive agent graph fills the daily log"
 description: "The graph refreshes each second and logs each herdr call, each git call, and each list result, so one open graph writes most of the daily log"
-status: "Open"
+status: "Resolved 2026-12-13"
 opened: 2026-11-02
-decision: ""
+decision: "The graph omits routine events on unchanged automatic refreshes. A 60-second check with one stable agent on a branch logged 11 events instead of 431, with 61 pane reads in each run."
 ---
 
 **Issue:** `hive agent graph` refreshes each second (`refreshInterval` in
