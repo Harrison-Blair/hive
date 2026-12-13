@@ -176,50 +176,53 @@ func TestWriteInRejectsDirectoryLock(t *testing.T) {
 
 func TestWithLockWaiterIsNotStarved(t *testing.T) {
 	store := openStore(t, t.TempDir())
-	stop := make(chan struct{})
-	holding := make(chan struct{})
-	hogDone := make(chan error, 1)
-	go func() {
-		var once sync.Once
-		for {
-			select {
-			case <-stop:
-				hogDone <- nil
-				return
-			default:
-			}
-			err := store.withLock(defaultLockWait, func() error {
-				once.Do(func() { close(holding) })
-				time.Sleep(23 * time.Millisecond)
+	const watchdog = 5 * time.Second
+	const want, maxHolds = 10, 100
+	start := make(chan struct{})
+	var waiter sync.WaitGroup
+	var acquisitions atomic.Int32
+	waiter.Go(func() {
+		for range start {
+			err := store.withLock(watchdog, func() error {
+				acquisitions.Add(1)
 				return nil
 			})
 			if err != nil {
-				hogDone <- err
+				t.Errorf("waiter withLock() error = %v", err)
 				return
 			}
 		}
+	})
+	defer func() {
+		close(start)
+		waiter.Wait()
 	}()
-	<-holding
 
-	// Each wait allows about four holds. A waiter that polls for the lock
-	// misses the short gaps between holds and runs out of time.
-	var err error
-	var elapsed time.Duration
-	for range 5 {
-		start := time.Now()
-		err = store.withLock(100*time.Millisecond, func() error { return nil })
-		elapsed = time.Since(start)
+	// Start each wait under the lock. Keep reacquiring even when the
+	// waiter is still trying, so a polling waiter can miss the gaps.
+	// Count progress only while the holder is still competing.
+	var got int32
+	for range maxHolds {
+		err := store.withLock(watchdog, func() error {
+			got = acquisitions.Load()
+			if got == want {
+				return nil
+			}
+			select {
+			case start <- struct{}{}:
+			default:
+			}
+			time.Sleep(23 * time.Millisecond)
+			return nil
+		})
 		if err != nil {
-			break
+			t.Fatalf("holder withLock() error = %v", err)
+		}
+		if got == want {
+			return
 		}
 	}
-	close(stop)
-	if hogErr := <-hogDone; hogErr != nil {
-		t.Fatalf("holder withLock() error = %v", hogErr)
-	}
-	if err != nil {
-		t.Fatalf("waiter withLock() error = %v after %v; want the lock at a release while another caller asks again at once", err, elapsed)
-	}
+	t.Fatalf("waiter acquisitions during %d holds = %d; want %d", maxHolds, got, want)
 }
 
 func TestWithLockAbandonedWaitReleases(t *testing.T) {

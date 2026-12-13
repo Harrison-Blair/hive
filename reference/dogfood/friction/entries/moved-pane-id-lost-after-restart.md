@@ -6,13 +6,20 @@ opened: 2026-11-02
 decision: ""
 ---
 
-**Issue:** A hive record keeps the pane ID from the spawn. A `pane.move` to
-another tab or workspace gives the pane a new ID. herdr 0.9.5 continues to
+**Issue:** A hive record keeps the pane ID from the spawn. A `pane.move`
+changes the ID only when the pane moves to another workspace. A move between
+tabs in the same workspace keeps the ID. herdr 0.9.5 continues to
 resolve the old ID for the `pane.*` methods, against its documented contract
-(see `reference/herdr/addressing.md`). That alias does not survive a server
-restart. After a restart, `pane.get` with the old ID returns `pane_not_found`
-while the pane is alive with its new ID. `hive agent list` then shows the
-agent as `gone`, and `hive agent send` and `hive agent stop` cannot reach it.
+(see `reference/herdr/addressing.md`). An `agent.wait` by pane ID requires
+the current ID. While the alias works, `hive agent send --wait` uses the ID
+from `pane.get` for both waits, at the start and end of the turn. The record
+keeps the old ID.
+
+After a server restart, `pane.get` with the old ID returns `pane_not_found`
+while the pane is alive with its new ID. `hive agent send` and `hive agent stop`
+cannot reach it. `hive agent list` normally removes the record and omits the
+agent from the list. If the layout lock times out, the record stays and the
+list shows the agent as `gone`.
 
 **Summary:** On 2026-11-02, a probe on a scratch herdr 0.9.5 server moved
 pane `w1:p4` into tab `w3:t1`. The move returned the new ID `w3:p2`. Before
