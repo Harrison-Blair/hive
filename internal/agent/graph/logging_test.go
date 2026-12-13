@@ -355,12 +355,14 @@ func TestGraphLogsGitWarningsWithExpectedExits(t *testing.T) {
 func TestGraphLogsGitErrorWithWarning(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GIT_TRACE2", "unknown-component")
-	_, _, _, refresh := graphLogs(t, dir)
-	refresh(nil)
+	// Git versions describe a broken gitfile differently. Start with the
+	// link already broken so the repeated probes see the same label.
 	link := filepath.Join(dir, ".git")
 	if err := os.WriteFile(link, []byte("gitdir: missing\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	_, _, _, refresh := graphLogs(t, dir)
+	wantLog(t, refresh(nil), "ERROR", "rev-parse")
 	tick := clockMsg(clock)
 	for range 2 {
 		got := refresh(tick)
@@ -539,8 +541,8 @@ func TestGraphLogsTraceDestinations(t *testing.T) {
 	wantLog(t, refresh(tick), "WARN", "symbolic-ref")
 }
 
-// A missing alternate object directory makes git rev-parse --short HEAD
-// print an error but still return the commit and exit 0.
+// Git can check alternates on every command. Give only the short HEAD
+// lookup a missing alternate so symbolic-ref still reports just a warning.
 func TestGraphLogsDiagnosticsAmongTraces(t *testing.T) {
 	dir := repository(t)
 	if err := exec.Command("git", "-C", dir, "checkout", "--detach").Run(); err != nil {
@@ -551,8 +553,23 @@ func TestGraphLogsDiagnosticsAmongTraces(t *testing.T) {
 	_, _, _, refresh := graphLogs(t, dir)
 	tick := clockMsg(clock)
 	refresh(nil)
-	missing := filepath.Join(t.TempDir(), "private-alternate")
-	t.Setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", missing)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	const wrapper = `#!/bin/sh
+if [ "$3" = rev-parse ] && [ "$4" = --short ]; then
+    export GIT_ALTERNATE_OBJECT_DIRECTORIES="$0.private-alternate"
+fi
+exec "$TEST_GIT" "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv("PATH")
+	t.Setenv("TEST_GIT", git)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
 	for range 2 {
 		got := refresh(tick)
 		wantLog(t, got, "WARN", "symbolic-ref", `"exit_code":1`, "ERROR", `"error":"git reported an error"`, `"args":["rev-parse","--short","HEAD"]`)
@@ -560,7 +577,7 @@ func TestGraphLogsDiagnosticsAmongTraces(t *testing.T) {
 			t.Fatalf("unexpected diagnostic or snapshot change:\n%s", got)
 		}
 	}
-	t.Setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", "")
+	t.Setenv("PATH", path)
 	got := refresh(tick)
 	wantLog(t, got, "WARN", "agent list", `"recovered":true`, `"labels_changed":false`)
 	if strings.Contains(got, "ERROR") {
