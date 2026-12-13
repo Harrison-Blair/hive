@@ -671,3 +671,21 @@ func TestSpawnLimitsTheStartLine(t *testing.T) {
 		}
 	})
 }
+
+func TestSpawnCountsCodexOverrides(t *testing.T) {
+	const line = `codex '--no-daemon' '--dangerously-bypass-approvals-and-sandbox' '--model' '' '-c' 'check_for_update_on_startup=false' '-c' 'developer_instructions="guide"'`
+	fake := agenttest.NewHerdr(t)
+	home := agenttest.Home(t)
+	_, caller := fake.AddWorkspace("mine", "", false)
+	options := base("kid")
+	options.Harness, options.CallerPane, options.Guide = "codex", caller.ID, "guide"
+	options.Model = strings.Repeat("m", 4001-len(line))
+	envelope := spawnRun(t, home, options)
+	if envelope.Outcome != "failed" || envelope.Phase != "validate" || !strings.Contains(errorText(envelope), "4001 bytes") || fake.RequestCount() != 0 {
+		t.Fatalf("4001 bytes: envelope = %+v, herdr requests = %d; want validate failure before herdr", envelope, fake.RequestCount())
+	}
+	options.Model = options.Model[1:]
+	if envelope := spawnRun(t, home, options); envelope.Outcome != "ok" {
+		t.Fatalf("4000 bytes: envelope = %+v; want ok", envelope)
+	}
+}

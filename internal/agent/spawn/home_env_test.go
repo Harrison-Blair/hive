@@ -137,3 +137,15 @@ func TestSpawnGivesPiTheTrustArgs(t *testing.T) {
 		})
 	}
 }
+
+func TestSpawnSkipsCodexUpdateCheck(t *testing.T) {
+	want := []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", "prov/m1", "-c", "check_for_update_on_startup=false"}
+	for i, test := range placements {
+		t.Run(test.name, func(t *testing.T) {
+			pane, _ := spawnIn(t, i, "codex")
+			if !slices.Equal(pane.Args, want) {
+				t.Fatalf("agent.start args = %q; want %q", pane.Args, want)
+			}
+		})
+	}
+}

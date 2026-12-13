@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/Harrison-Blair/hive/cmd/common"
@@ -16,7 +15,10 @@ const longModel = "openrouter/deepseek/deepseek-v4.1-flash-thinking-preview:xhig
 // harness.MaxStartLine.
 func TestGuideStartLineFitsTheBudget(t *testing.T) {
 	guide := common.StartupGuide(NewRootCmd())
-	home := filepath.Join(t.TempDir(), "home", "a-long-user-name", ".hive")
+	// A relative home keeps the Pi extension in temporary storage without
+	// counting the machine's TMPDIR on the start line.
+	t.Chdir(t.TempDir())
+	const home = "home/a-long-user-name/projects/a-long-project-name/worktrees/a-long-branch-name/.hive"
 	for _, kind := range harness.KnownKinds() {
 		profile, err := harness.Lookup(kind)
 		if err != nil {
@@ -26,8 +28,7 @@ func TestGuideStartLineFitsTheBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		extra := append(append(profile.Trust().Args, inbox...), profile.GuideArgs(guide)...)
-		args := profile.Args(longModel, extra)
+		args := harness.SpawnArgs(profile, longModel, inbox, profile.GuideArgs(guide))
 		length := harness.StartLineLength(profile.Kind(), args)
 		t.Logf("%s start line = %d bytes", kind, length)
 		if length > harness.MaxStartLine {

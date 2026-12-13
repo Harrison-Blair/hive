@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -75,11 +74,9 @@ func run(ctx context.Context, home string, options Options, logger *slog.Logger,
 		return output.Failed("validate", message)
 	}
 	trust := profile.Trust()
-	var extra []string
 	// The hive commands of the agent use the home of the caller.
 	env := map[string]string{"HIVE_HOME": home}
 	if trust.NoMethod == "" {
-		extra = trust.Args
 		for _, pair := range trust.Env {
 			key, value, _ := strings.Cut(pair, "=")
 			env[key] = value
@@ -90,7 +87,7 @@ func run(ctx context.Context, home string, options Options, logger *slog.Logger,
 		return output.Failed("inbox", fmt.Sprintf("message path of %s: %s", profile.Kind(), err))
 	}
 	guideArgs := profile.GuideArgs(options.Guide)
-	args := profile.Args(options.Model, append(append(slices.Clone(extra), inbox...), guideArgs...))
+	args := harness.SpawnArgs(profile, options.Model, inbox, guideArgs)
 	if err := harness.CheckStartLine(profile.Kind(), args); err != nil {
 		return output.Failed("validate", err.Error())
 	}

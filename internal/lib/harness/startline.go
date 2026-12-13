@@ -2,14 +2,28 @@ package harness
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
 // MaxStartLine is the most bytes of a start command line. Herdr agent.start
 // types the line into the pane shell, and a shell in canonical mode can cut a
 // line at 4095 bytes. See
-// reference/dogfood/friction/entries/agent-start-line-cut-at-4095-bytes.md.
+// reference/dogfood/friction/entries/resolved/agent-start-line-cut-at-4095-bytes.md.
 const MaxStartLine = 4000
+
+// SpawnArgs builds the full argument list for agent.start. Bare hive calls
+// profile.Args directly so Codex can still offer updates to the coordinator.
+func SpawnArgs(profile Profile, model string, inbox, guideArgs []string) []string {
+	var extra []string
+	if trust := profile.Trust(); trust.NoMethod == "" {
+		extra = trust.Args
+	}
+	if profile.Kind() == "codex" {
+		extra = append(extra, "-c", "check_for_update_on_startup=false")
+	}
+	return profile.Args(model, slices.Concat(extra, inbox, guideArgs))
+}
 
 // StartLineLength returns the bytes of the start command line of binary and
 // args, with each argument in single quotes, as herdr types it. Each single
