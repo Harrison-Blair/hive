@@ -81,6 +81,9 @@ type Herdr struct {
 	after      map[string]func()
 	nextWS     int
 	nextPane   int
+	// PaneAliases maps retired IDs to current IDs for pane.get and
+	// pane.process_info. Agent targets require the current ID.
+	PaneAliases map[string]string
 	// StartStatus is the status that agent.wait gives after agent.start.
 	StartStatus string
 	// WaitStatus is the status that a prompt with a wait, or an agent.wait
@@ -407,7 +410,11 @@ func (h *Herdr) dispatch(method string, params map[string]any) (any, *serverErro
 	}
 	text := func(key string) string { value, _ := params[key].(string); return value }
 	paneOf := func() (*Pane, *serverError) {
-		pane := h.pane(text("pane_id"))
+		id := text("pane_id")
+		if current, ok := h.PaneAliases[id]; ok && (method == "pane.get" || method == "pane.process_info") {
+			id = current
+		}
+		pane := h.pane(id)
 		if pane == nil {
 			return nil, &serverError{"pane_not_found", "pane " + text("pane_id") + " not found"}
 		}

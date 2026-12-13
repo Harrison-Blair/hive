@@ -267,6 +267,36 @@ func TestSendWaitWaitsForTheTurnToStartAndEnd(t *testing.T) {
 	}
 }
 
+func TestSendWaitUsesCurrentIDOfMovedPane(t *testing.T) {
+	fake, home, bossPane, current, lines := setup(t)
+	const retired = "w2:p1"
+	adopt(t, home, retired)
+	fake.PaneAliases = map[string]string{retired: current}
+	fake.WaitStatus = "done"
+
+	envelope := sendRun(t, home, Options{Name: "kid", Text: "hi", Wait: true, CallerPane: bossPane})
+	waits := fake.Requests("agent.wait")
+	if len(waits) != 2 || waits[0].Params["target"] != current || waits[1].Params["target"] != current {
+		t.Fatalf("agent.wait calls = %+v; want both targets %s; envelope = %+v", waits, current, envelope)
+	}
+	want := Result{Name: "kid", Pane: retired, Sender: "boss", Status: "done"}
+	if envelope.Outcome != "ok" || envelope.Phase != "complete" || envelope.Result != want {
+		t.Fatalf("envelope = %+v; want ok with %+v", envelope, want)
+	}
+	if len(envelope.Effects) != 1 || envelope.Effects[0].Path != retired {
+		t.Fatalf("effects = %+v; want one delivery to %s", envelope.Effects, retired)
+	}
+	if got := fake.Requests("pane.process_info"); len(got) != 1 || got[0].Params["pane_id"] != retired {
+		t.Fatalf("pane.process_info calls = %+v; want delivery via %s", got, retired)
+	}
+	if got := received(t, lines); !slices.Equal(got, []string{"<cross-session-message from-name=\"boss\">\n⬢ boss (parent): hi\n</cross-session-message>"}) {
+		t.Fatalf("messages = %q", got)
+	}
+	if record, err := agent.Load(home, "kid"); err != nil || record.Pane != retired {
+		t.Fatalf("record = %+v, error = %v; want pane %s", record, err, retired)
+	}
+}
+
 func TestSendWaitEndsBlocked(t *testing.T) {
 	fake, home, bossPane, kidPane, _ := setup(t)
 	fake.SetStatus(kidPane, "blocked")

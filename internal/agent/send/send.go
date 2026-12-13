@@ -180,7 +180,7 @@ func run(ctx context.Context, home string, options Options, logger *slog.Logger)
 	}
 	where := fmt.Sprintf("agent %s in pane %s", record.Name, record.Pane)
 	if pane.AgentStatus != "working" && pane.AgentStatus != "blocked" {
-		started, err := waitStart(ctx, record.Pane, logger)
+		started, err := waitStart(ctx, pane.PaneID, logger)
 		if err != nil {
 			return partial(fmt.Sprintf("wait for %s: %s", where, err))
 		}
@@ -188,7 +188,7 @@ func run(ctx context.Context, home string, options Options, logger *slog.Logger)
 			return partial(fmt.Sprintf("%s did not start a turn within %s: hive cannot tell whether it took the message", where, startTimeout))
 		}
 	}
-	info, err := herdr.AgentWait(ctx, herdr.AgentWaitParams{Target: record.Pane, Until: []string{"idle", "done", "blocked"}, TimeoutMS: uint64(waitTimeout / time.Millisecond)}, herdr.WithLogger(logger), herdr.WithDeadline(waitTimeout+10*time.Second))
+	info, err := herdr.AgentWait(ctx, herdr.AgentWaitParams{Target: pane.PaneID, Until: []string{"idle", "done", "blocked"}, TimeoutMS: uint64(waitTimeout / time.Millisecond)}, herdr.WithLogger(logger), herdr.WithDeadline(waitTimeout+10*time.Second))
 	if err != nil {
 		return partial(fmt.Sprintf("wait for %s: %s", where, err))
 	}
