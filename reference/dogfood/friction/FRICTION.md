@@ -18,7 +18,6 @@ The entries from before the teardown are at the tag `pre-teardown`, below
 - [A new Codex release stops a Codex spawn at the update dialog](entries/codex-update-dialog-blocks-spawn.md) — Codex shows its update dialog at start when a newer release exists, so spawn reports blocked and sends no brief
 - [Claude Code in bypass mode still asks before a dangerous rm](entries/bypass-still-prompts-dangerous-rm.md) — A Claude agent that runs rm on a variable path stops at a dialog despite --dangerously-skip-permissions
 - [A harness can export NO_COLOR=1 and fail the colour tests of a project](entries/no-color-fails-colour-tests.md) — Hive neither sets nor clears NO_COLOR, so the test run of a spawned agent can fail on colour assertions
-- [TestWithLockWaiterIsNotStarved fails at times in the full gate run](entries/lock-waiter-test-flakes.md) — The 100 ms waiter deadline can expire while the whole test suite runs in parallel
 - [herdr agent.start can cut a long command line at 4095 bytes](entries/agent-start-line-cut-at-4095-bytes.md) — A start command line above 4095 bytes can reach the new pane shell cut short, so the harness never starts
 - [A message to a Claude coordinator can be lost with outcome ok](entries/send-lost-after-session-change.md) — hive agent send writes to the inbox socket and reports ok, but after the Claude session changed in the same process no message appeared
 - [An open hive agent graph fills the daily log](entries/graph-log-volume.md) — The graph refreshes each second and logs each herdr call, each git call, and each list result, so one open graph writes most of the daily log
@@ -40,4 +39,5 @@ The entries from before the teardown are at the tag `pre-teardown`, below
 - [hive agent send can split a message that the user types](entries/resolved/send-splits-typed-message.md) — agent.prompt pastes text and presses Enter into a prompt that already holds the partial text of the user
 - [A report sent to a pane with an open dialog is lost](entries/resolved/send-blocked-by-dialog.md) — hive agent send refuses a target that a dialog blocks, and a worker that ends its turn never sends the report again
 - [A test TMPDIR below the home lets tests reach the real home](entries/resolved/test-tmpdir-reaches-real-home.md) — Home discovery picks the outermost marker, so a t.TempDir() below the home resolves to the real home
+- [TestWithLockWaiterIsNotStarved fails at times in the full gate run](entries/resolved/lock-waiter-test-flakes.md) — The 100 ms waiter deadline can expire while the whole test suite runs in parallel
 - [An agent can send a message with user authority](entries/resolved/send-gives-user-authority.md) — hive agent send labels the sender user when the caller pane has no record or HERDR_PANE_ID is empty
