@@ -1,9 +1,9 @@
 ---
 title: "herdr does not resize the terminal of a pane in a background tab"
-description: "A pane split or resize in an unfocused tab changes the pane rect but not the terminal size, so a live check of a small pane needs the tab in front"
-status: "Open"
+description: "A pane split or resize in an unfocused tab can change the pane rect while the terminal keeps its old size"
+status: "Resolved 2026-12-13"
 opened: 2026-11-03
-decision: ""
+decision: "Check the actual viewport before judging a TUI. If the background pane keeps its old size, use an isolated terminal at the required dimensions and leave the active tab alone."
 ---
 
 **Issue:** In an unfocused tab, `herdr pane split` and the split ratio change
@@ -24,6 +24,11 @@ split its pane down with ratio 0.2 and right with ratio 0.24, and got a rect
 of 50 × 12. `pane get` kept `viewport_rows` 58 and the picker kept its
 62 × 15 box. The builder checked the small size in a detached tmux session
 of 48 × 11 instead, where the box shrank and grew back as expected.
+
+**Visual checks:** Compare `scroll.viewport_rows` from `herdr pane get P`
+with the requested height. Check the rows and columns the program sees with
+`stty size` in the same terminal. For a detached tmux session, verify the
+pane width and height before capturing the display.
 
 **Reproduction steps:**
 1. `herdr tab create --workspace W --label T --no-focus`, then run a
