@@ -65,6 +65,7 @@ type stateSince struct {
 // Model is the Bubble Tea model of the graph.
 type Model struct {
 	options Options
+	log     *refreshLog
 
 	entries   []list.Entry
 	checkouts map[string]string
@@ -123,16 +124,23 @@ func (m Model) fetch() tea.Cmd {
 				checkouts[entry.Name], tops[entry.Name] = m.options.Checkout(ctx, entry.Cwd)
 			}
 		}
-		return fetchedMsg{entries: entries, checkouts: checkouts, tops: tops, err: err, at: at}
+		msg := fetchedMsg{entries: entries, checkouts: checkouts, tops: tops, err: err, at: at}
+		if m.log != nil {
+			m.log.finish(ctx, m, msg)
+		}
+		return msg
 	}
 }
 
 // startFetch returns a fetch unless one runs.
-func (m *Model) startFetch() tea.Cmd {
+func (m *Model) startFetch(automatic bool) tea.Cmd {
 	if m.fetching {
 		return nil
 	}
 	m.fetching = true
+	if m.log != nil {
+		m.log.automatic = automatic
+	}
 	return m.fetch()
 }
 
@@ -164,7 +172,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case clockMsg:
 		m.now = time.Time(msg)
-		cmds = append(cmds, clockTick(), m.startFetch())
+		cmds = append(cmds, clockTick(), m.startFetch(true))
 	case frameMsg:
 		if msg.gen != m.frameGen || !m.spinning {
 			return m, nil
@@ -188,7 +196,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "q", "ctrl+c":
 			return m, tea.Quit
 		case "r":
-			cmds = append(cmds, m.startFetch())
+			cmds = append(cmds, m.startFetch(false))
 		case "enter":
 			m.details = !m.details && m.selected != ""
 		case "esc":
