@@ -15,8 +15,6 @@ The entries from before the teardown are at the tag `pre-teardown`, below
 ## Open
 
 - [A Codex spawn in an untrusted Git directory stops at the trust dialog](entries/codex-spawn-stops-at-trust-dialog.md) — Codex shows its folder trust dialog in a Git repository with no saved trust, and hive has no per-process trust method
-- [A new Codex release stops a Codex spawn at the update dialog](entries/codex-update-dialog-blocks-spawn.md) — Codex shows its update dialog at start when a newer release exists, so spawn reports blocked and sends no brief
-- [herdr agent.start can cut a long command line at 4095 bytes](entries/agent-start-line-cut-at-4095-bytes.md) — A start command line above 4095 bytes can reach the new pane shell cut short, so the harness never starts
 - [A message to a Claude coordinator can be lost with outcome ok](entries/send-lost-after-session-change.md) — hive agent send writes to the inbox socket and reports ok, but after the Claude session changed in the same process no message appeared
 - [An open hive agent graph fills the daily log](entries/graph-log-volume.md) — The graph refreshes each second and logs each herdr call, each git call, and each list result, so one open graph writes most of the daily log
 - [The old ID of a moved pane stops working after a herdr restart](entries/moved-pane-id-lost-after-restart.md) — herdr resolves the ID of a pane before a pane.move only until the server restarts, so a hive record of a moved agent then shows the agent as gone
@@ -34,8 +32,10 @@ The entries from before the teardown are at the tag `pre-teardown`, below
 - [herdr can misdetect a running Claude agent as another agent](entries/resolved/herdr-misdetects-running-claude.md) — herdr reported agent opencode with status unknown for a pane whose foreground process was claude, so hive agent list showed a live agent as unknown
 - [herdr does not resize the terminal of a pane in a background tab](entries/resolved/herdr-background-tab-not-resized.md) — A pane split or resize in an unfocused tab can change the pane rect while the terminal keeps its old size
 - [A spawn worktree name cannot contain a slash](entries/resolved/worktree-name-no-slash.md) — hive agent spawn --worktree rejects a name with /, so a branch such as friction/SLUG needs a push with HEAD:friction/SLUG
+- [herdr agent.start can cut a long command line at 4095 bytes](entries/resolved/agent-start-line-cut-at-4095-bytes.md) — A start command line above 4095 bytes can reach the new pane shell cut short, so the harness never starts
 - [hive agent send can split a message that the user types](entries/resolved/send-splits-typed-message.md) — agent.prompt pastes text and presses Enter into a prompt that already holds the partial text of the user
 - [A report sent to a pane with an open dialog is lost](entries/resolved/send-blocked-by-dialog.md) — hive agent send refuses a target that a dialog blocks, and a worker that ends its turn never sends the report again
+- [A new Codex release stops a Codex spawn at the update dialog](entries/resolved/codex-update-dialog-blocks-spawn.md) — Codex shows its update dialog at start when a newer release exists, so spawn reports blocked and sends no brief
 - [Claude Code in bypass mode still asks before a dangerous rm](entries/resolved/bypass-still-prompts-dangerous-rm.md) — A Claude agent that runs rm on a variable path stops at a dialog despite --dangerously-skip-permissions
 - [A test TMPDIR below the home lets tests reach the real home](entries/resolved/test-tmpdir-reaches-real-home.md) — Home discovery picks the outermost marker, so a t.TempDir() below the home resolves to the real home
 - [TestWithLockWaiterIsNotStarved fails at times in the full gate run](entries/resolved/lock-waiter-test-flakes.md) — The 100 ms waiter deadline can expire while the whole test suite runs in parallel

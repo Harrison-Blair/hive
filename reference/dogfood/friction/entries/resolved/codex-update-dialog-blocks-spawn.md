@@ -1,9 +1,9 @@
 ---
 title: "A new Codex release stops a Codex spawn at the update dialog"
 description: "Codex shows its update dialog at start when a newer release exists, so spawn reports blocked and sends no brief"
-status: "Open"
+status: "Resolved 2026-12-13"
 opened: 2026-12-02
-decision: ""
+decision: "Only hive agent spawn passes -c check_for_update_on_startup=false to Codex. Bare hive and independent Codex sessions keep their update settings."
 ---
 
 **Issue:** When a newer Codex release exists, Codex shows an update dialog at
@@ -11,11 +11,11 @@ its start. Spawn sees `blocked`, returns outcome `partial`, and sends no
 prompt. This is the documented behavior for a dialog (usage note 4 and
 `AGENTS.md`, section "herdr layout"). The cost: each new Codex release stops
 the next Codex spawn of an orchestration, the brief is not sent, and the
-coordinator must ask the user. Hive starts Codex with no update setting
+coordinator must ask the user. Hive started Codex with no update setting
 (`internal/lib/harness/codex.go`, `Args` and `Trust`).
 
 Related: [A Codex spawn in an untrusted Git directory stops at the trust
-dialog](codex-spawn-stops-at-trust-dialog.md). That entry is about a different
+dialog](../codex-spawn-stops-at-trust-dialog.md). That entry is about a different
 dialog.
 
 **Summary:** Observed on 2026-12-02 by `hive-coordinator`:
@@ -48,20 +48,19 @@ Found on 2026-12-02, with codex-cli 0.173.0:
 - `~/.codex/version.json` holds `latest_version`, `last_checked_at`, and
   `dismissed_version`.
 
-Inferred, not verified:
+Inferred on 2026-12-02:
 
 - `-c check_for_update_on_startup=false` on the Codex start line would turn
-  off the dialog for that process only. No live check tested it, because it
-  needs a newer Codex release than the installed one.
+  off the dialog for that process only. No live check tested it that day.
 - The option `3. Skip until next version` probably sets `dismissed_version`
   in `~/.codex/version.json`. It holds only until the next release.
 - The update ended the Codex process. Hive then removed the record of the dead
   agent.
 
-Possible fixes, not decided:
+Options considered on 2026-12-02:
 
 - Add `-c check_for_update_on_startup=false` to the Codex start arguments.
-  Codex updates then need a manual `codex update`.
+  Applying it to every start would also suppress updates in bare `hive`.
 - Set `check_for_update_on_startup = false` in `~/.codex/config.toml`. This
   changes the Codex of the user outside hive too.
 - Keep the behavior, and have the coordinator run `codex update` before an
@@ -71,3 +70,9 @@ Possible fixes, not decided:
 1. Install a Codex release older than the newest release.
 2. In a herdr pane, run `hive agent spawn --name N --harness codex --model M --prompt TEXT --json`.
 3. Observe the dialog `Update available` in the new pane, outcome `partial`, and the error "agent N is blocked by a dialog".
+
+**Verification:** On 2026-12-13, with codex-cli 0.177.4 and herdr 0.9.5,
+a scratch Codex home advertised 0.999.0 in `version.json` with
+`CODEX_MANAGED_BY_NPM=1`. The original spawn stopped at the update dialog.
+With the override, spawn reached sign-in without credentials. Bare `hive`
+and direct Codex still showed the update dialog.

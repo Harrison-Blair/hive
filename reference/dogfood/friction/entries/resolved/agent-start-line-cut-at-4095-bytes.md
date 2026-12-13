@@ -1,9 +1,9 @@
 ---
 title: "herdr agent.start can cut a long command line at 4095 bytes"
 description: "A start command line above 4095 bytes can reach the new pane shell cut short, so the harness never starts"
-status: "Open"
+status: "Resolved 2026-12-13"
 opened: 2026-10-29
-decision: ""
+decision: "Hive rejects a quoted start line above 4000 bytes before any herdr request. The guide budget test uses the same spawn arguments with a fixed long home path for Pi."
 ---
 
 **Issue:** herdr `agent.start` types the whole harness command line into the
@@ -38,14 +38,12 @@ start` runs (6.4 KB and 4.7 KB lines, new tabs, started at once or 3 s after
 
 **Mitigation:** PR #61 keeps the full start line of each harness below a
 4000-byte budget. `cmd/guide_budget_test.go` fails when the line of claude,
-pi, or codex with the guide and a long model name reaches 4000 bytes. On
+pi, or codex with the guide and a long model name exceeds 4000 bytes. On
 2026-10-29, with the dense guide (about 3.56 KB per line), 3 of 3 new claude
 spawns and 1 of 1 codex spawn started.
 
-**Next steps:**
-1. Follow-up in hive: before `agent.start`, wait until the shell of the new
-   pane is at its interactive prompt with its line editor on. Then a line above
-   4095 bytes is safe, and the budget is only a guard.
-2. Report the cut to herdr upstream: `agent.start` can type a line longer than
-   the tty canonical-mode limit before the shell is ready, and herdr reports no
-   error.
+**Verification:** On 2026-12-13, `hive agent spawn` with Codex on herdr
+0.9.5 started a 4000-byte line and rejected a 4001-byte line in phase
+`validate` with no herdr request. The guide budget test measured the same
+lengths with 40-byte and 161-byte temporary directory paths. The limit
+applies to the actual home path at spawn.
