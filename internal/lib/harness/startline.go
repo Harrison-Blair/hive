@@ -12,15 +12,13 @@ import (
 // reference/dogfood/friction/entries/resolved/agent-start-line-cut-at-4095-bytes.md.
 const MaxStartLine = 4000
 
-// SpawnArgs builds the full argument list for agent.start. Bare hive calls
-// profile.Args directly so Codex can still offer updates to the coordinator.
+// SpawnArgs builds the full argument list for agent.start. It adds the trust
+// arguments of the harness. Bare hive calls profile.Args directly, so the
+// coordinator can show the trust dialog.
 func SpawnArgs(profile Profile, model string, inbox, guideArgs []string) []string {
 	var extra []string
 	if trust := profile.Trust(); trust.NoMethod == "" {
 		extra = trust.Args
-	}
-	if profile.Kind() == "codex" {
-		extra = append(extra, "-c", "check_for_update_on_startup=false")
 	}
 	return profile.Args(model, slices.Concat(extra, inbox, guideArgs))
 }

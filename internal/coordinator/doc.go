@@ -1,5 +1,10 @@
-// Package coordinator runs bare hive: it picks the harness and the model,
-// writes the coordinator record, and replaces the process with the harness.
+// Package coordinator runs bare hive: it updates the harness CLIs, picks the
+// harness and the model, writes the coordinator record, and replaces the
+// process with the harness.
+//
+// The updates end before the picker opens. Each CLI on PATH gets one line above
+// the picker: "✓ NAME", or "✗ NAME: update failed (CAUSE)" with the last lines
+// of its output below it. A failed update does not stop the start.
 //
 // The picker has two steps in one rounded box of 62 × 15 cells with a key
 // line under it, in the palette of internal/lib/style that the agent graph
@@ -29,6 +34,7 @@
 //
 // The model list comes from Models of the harness profile in
 // internal/lib/harness, which asks the CLI of that harness.
+// update.go updates the harness CLIs and writes the lines of the results.
 // choice.go reads and writes the last choice and the last model of each
 // harness at <home>/coordinator-choice.json.
 // picker.go is the Bubble Tea picker.

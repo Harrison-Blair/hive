@@ -34,7 +34,9 @@ func launchOptions(t *testing.T, home, dir string, pick func(Choice, bool) (Choi
 		Dir:  dir,
 		Name: Name,
 		Pane: pane.ID,
-		Pick: pick,
+		// No test starts a real CLI.
+		Update: func() {},
+		Pick:   pick,
 		Exec: func(dir, binary string, args, env []string) error {
 			*calls = append(*calls, execCall{dir, binary, args, env})
 			return nil
@@ -52,7 +54,7 @@ func TestRunWritesRecordAndExecsHarness(t *testing.T) {
 	}{
 		{Choice{Harness: "pi", Model: "openai-codex/gpt-6-sol"}, "pi", []string{"--model", "openai-codex/gpt-6-sol", "-e", "<home>/extensions/hive-inbox.ts"}},
 		{Choice{Harness: "claude", Model: "claude-opus-5-5"}, "claude", []string{"--dangerously-skip-permissions", "--settings", `{"crossSessionInbound":"accept"}`, "--model", "claude-opus-5-5"}},
-		{Choice{Harness: "codex", Model: "gpt-6-sol"}, "codex", []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", "gpt-6-sol"}},
+		{Choice{Harness: "codex", Model: "gpt-6-sol"}, "codex", []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", "gpt-6-sol", "-c", "check_for_update_on_startup=false"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.choice.Harness, func(t *testing.T) {
@@ -279,7 +281,7 @@ func TestRunExecsTheHarnessWithTheGuide(t *testing.T) {
 	if err := Run(opts); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", "gpt-x", "-c", `developer_instructions="say \"hi\"\nnow"`}
+	want := []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", "gpt-x", "-c", "check_for_update_on_startup=false", "-c", `developer_instructions="say \"hi\"\nnow"`}
 	if len(calls) != 1 || !slices.Equal(calls[0].args, want) {
 		t.Fatalf("exec calls = %+v; want args %q", calls, want)
 	}
@@ -501,6 +503,7 @@ func TestConcurrentLaunchesInOneDirectoryGetTwoNames(t *testing.T) {
 		go func() {
 			errs <- Run(Options{
 				Home: home, Dir: dir, Name: name, Pane: pane,
+				Update: func() {},
 				Pick: func(Choice, bool) (Choice, bool, error) {
 					picking.Done()
 					picking.Wait()

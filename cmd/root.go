@@ -21,12 +21,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// NewRootCmd builds a fresh hive command tree. Bare hive runs the coordinator
-// picker and starts the harness in the working directory.
+// NewRootCmd builds a fresh hive command tree. Bare hive updates the harness
+// CLIs, runs the coordinator picker, and starts the harness in the working
+// directory.
 func NewRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "hive",
-		Short:         "pick a harness and a model, then run the coordinator in this pane",
+		Short:         "update the harness CLIs, pick a harness and a model, then run the coordinator in this pane",
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,

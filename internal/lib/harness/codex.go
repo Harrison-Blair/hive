@@ -54,6 +54,8 @@ func (codexProfile) Args(model string, extra []string) []string {
 	if model != "" {
 		args = append(args, "--model", model)
 	}
+	// A newer release would stop the start at the update dialog.
+	args = append(args, "-c", "check_for_update_on_startup=false")
 	return append(args, extra...)
 }
 

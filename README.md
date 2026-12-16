@@ -93,6 +93,15 @@ Then run `hive` in a herdr pane to start the coordinator in that directory.
 2. Restart each running agent. A running agent keeps the old binary until it
    stops.
 
+### Harness CLIs
+
+`hive` runs `claude update`, `codex update`, and `pi update` before its picker.
+It skips a CLI that is not on your `PATH`. The updates run at the same time,
+and each one has at most 60 seconds. When an update fails, `hive` shows `✗`, the
+cause, and the last lines of the output, and continues with the installed
+version. Ctrl+C during the updates ends `hive`. No other hive command updates a
+CLI. A running agent keeps its CLI version until it restarts.
+
 ### Worktrees of an older hive
 
 An older hive made agent worktrees at `<home>/projects/<id>/worktrees/<name>/`
@@ -131,7 +140,7 @@ result object.
 
 | Command | Behavior |
 | --- | --- |
-| `hive` | Pick a harness (claude, codex, or pi) and a model, then run it in this pane and in the current directory as the coordinator. Its name comes from the current directory: `hive-coordinator` in `~/src/Hive`, `my-app-coordinator` in `~/src/my.app`. A name that has no letters or digits gives `coordinator`. When a live agent in another pane has the name, hive adds a number: `hive-2-coordinator`, or `coordinator-2`. The last choice is preselected. Type to filter, or pick `Other…` to type a model. |
+| `hive` | Update the installed harness CLIs (claude, codex, and pi), pick a harness and a model, then run it in this pane and in the current directory as the coordinator. Its name comes from the current directory: `hive-coordinator` in `~/src/Hive`, `my-app-coordinator` in `~/src/my.app`. A name that has no letters or digits gives `coordinator`. When a live agent in another pane has the name, hive adds a number: `hive-2-coordinator`, or `coordinator-2`. The last choice is preselected. Type to filter, or pick `Other…` to type a model. |
 | `hive agent spawn --name N --harness H --model M [--prompt T \| --prompt-file F]` | Start an agent in a new tab of the caller's workspace, and send it the prompt. When the caller pane has a hive record, the caller is the parent of the new agent. Hive then adds a delegation paragraph after the prompt. The paragraph tells the agent to act on an approval of the user that its parent relays. It also tells the agent to send each question or doubt to its parent. |
 | `hive agent spawn ... --branch B [--base REF]` | Start the agent in the checkout of branch B of the repository of the current directory. When no checkout has B, hive makes one below `<home>/worktrees/`: a new branch starts at `REF`, or at the current commit. `--base` is an error for a branch that exists. Hive opens the repository parent and checkout with `worktree.open`, so herdr groups linked checkout workspaces beneath their parent. Each agent gets a new tab in the checkout workspace. |
 | `hive agent spawn ... --directory D` | Start the agent in the existing directory D. The agents of one directory share a herdr workspace: the workspace open on the checkout, or the workspace of a pane whose shell is in that directory. When there is none, the agent gets a new tab in the caller's workspace, with its shell in D. When herdr does not know the caller pane, the spawn fails and starts nothing. Only a caller outside a herdr pane makes the agent take the root pane of a new workspace. |
