@@ -2,10 +2,15 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestMain(m *testing.M) {
@@ -23,7 +28,22 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("HOME", userHome); err != nil {
 		panic(err)
 	}
+	// Bare hive updates each harness CLI on PATH. A fake of each one comes
+	// first, so a test never updates a real CLI.
+	fakes, err := os.MkdirTemp("", "hive-cmd-test-bin-")
+	if err != nil {
+		panic(err)
+	}
+	for _, name := range []string{"claude", "codex", "pi"} {
+		if err := os.WriteFile(filepath.Join(fakes, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			panic(err)
+		}
+	}
+	if err := os.Setenv("PATH", fakes+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+		panic(err)
+	}
 	code := m.Run()
+	_ = os.RemoveAll(fakes)
 	_ = os.RemoveAll(userHome)
 	os.Exit(code)
 }
@@ -80,6 +100,47 @@ func TestBareHiveInHomeCtrlCQuitsWithNoRecord(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, "agents", "coordinator.json")); !os.IsNotExist(err) {
 		t.Fatalf("coordinator record stat = %v; want none", err)
+	}
+}
+
+// TestBareHiveUpdatesTheCLIsAboveThePicker proves that bare hive writes the
+// update lines to its output before the picker draws, and logs one event for
+// each update with the coordinator as the caller.
+func TestBareHiveUpdatesTheCLIsAboveThePicker(t *testing.T) {
+	home := newRootTestHome(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	var stdout, stderr bytes.Buffer
+	if status := executeWithStreams(nil, strings.NewReader("\x03"), &stdout, &stderr); status != 0 {
+		t.Fatalf("status = %d; want 0; stderr %q", status, stderr.String())
+	}
+	if got := ansi.Strip(stdout.String()); !strings.HasPrefix(got, "updating claude, codex, pi…\n✓ claude\n✓ codex\n✓ pi\n") {
+		t.Fatalf("stdout = %q; want the update lines first", got)
+	}
+	logs, err := filepath.Glob(filepath.Join(home, "logs", "*.jsonl"))
+	if err != nil || len(logs) != 1 {
+		t.Fatalf("log files = %v, %v; want one", logs, err)
+	}
+	data, err := os.ReadFile(logs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated []string
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		var event map[string]any
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event["msg"] == "external process" && event["command"] == "hive" && event["agent_id"] == "app-coordinator" {
+			updated = append(updated, fmt.Sprint(event["binary"], event["args"]))
+		}
+	}
+	slices.Sort(updated)
+	if want := []string{"claude[update]", "codex[update]", "pi[update]"}; !slices.Equal(updated, want) {
+		t.Fatalf("logged updates = %q; want %q", updated, want)
 	}
 }
 

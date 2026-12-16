@@ -34,6 +34,9 @@ type Options struct {
 	Name string
 	// Pane is the herdr pane ID of this process (HERDR_PANE_ID).
 	Pane string
+	// Update updates the installed harness CLIs. Run waits for it before the
+	// picker. NewUpdate gives the production value.
+	Update func()
 	// Pick shows the picker with the last choice. ok is false when the user
 	// quits.
 	Pick func(last Choice, hasLast bool) (choice Choice, ok bool, err error)
@@ -46,9 +49,9 @@ type Options struct {
 	Logger *slog.Logger
 }
 
-// Main runs bare hive with home, the picker on in and out, the pane of
-// HERDR_PANE_ID, and the real exec. The harness runs in dir and gets
-// guideText in its system prompt.
+// Main runs bare hive with home, the updates on out, the picker on in and
+// out, the pane of HERDR_PANE_ID, and the real exec. The harness runs in dir
+// and gets guideText in its system prompt.
 func Main(home, dir, guideText string, in io.Reader, out io.Writer) error {
 	requestID, err := hivelog.NewRequestID()
 	if err != nil {
@@ -70,6 +73,7 @@ func Main(home, dir, guideText string, in io.Reader, out io.Writer) error {
 		Dir:    dir,
 		Name:   name,
 		Pane:   pane,
+		Update: NewUpdate(out, logger.With("command", "hive", "agent_id", name)),
 		Pick:   NewPick(in, out, logger.With("command", "hive", "agent_id", name)),
 		Exec:   ExecHarness,
 		Guide:  guideText,
@@ -78,14 +82,15 @@ func Main(home, dir, guideText string, in io.Reader, out io.Writer) error {
 	})
 }
 
-// Run shows the picker, saves the choice and the coordinator record, labels
-// the tab of the pane with the coordinator name, and then replaces this
-// process with the harness. When a live agent in another pane has the name
+// Run updates the harness CLIs, shows the picker, saves the choice and the
+// coordinator record, labels the tab of the pane with the coordinator name,
+// and then replaces this process with the harness. When a live agent in another pane has the name
 // by then, for example another bare hive that resolved the same name, the
 // record gets the next free name of the directory. A quit returns nil and
 // writes nothing.
 func Run(opts Options) error {
 	logger := opts.Logger.With("command", "hive", "agent_id", opts.Name)
+	opts.Update()
 	last, hasLast, err := LoadChoice(opts.Home)
 	if err != nil {
 		logger.Warn("last choice unreadable", "error", err.Error())

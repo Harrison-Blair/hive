@@ -48,11 +48,11 @@ func TestCodexArgs(t *testing.T) {
 		extra []string
 		want  []string
 	}{
-		{name: "no model", model: "", extra: nil, want: []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox"}},
-		{name: "model", model: codexModel, extra: nil, want: []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", codexModel}},
-		{name: "extra only", model: "", extra: []string{"--approve-for-me"}, want: []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--approve-for-me"}},
-		{name: "model and extra", model: codexModel, extra: []string{"--sandbox", "workspace-write"}, want: []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", codexModel, "--sandbox", "workspace-write"}},
-		{name: "colon model", model: "gpt-6.1-sol:high", extra: nil, want: []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", "gpt-6.1-sol:high"}},
+		{name: "no model", model: "", extra: nil, want: []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "-c", "check_for_update_on_startup=false"}},
+		{name: "model", model: codexModel, extra: nil, want: []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", codexModel, "-c", "check_for_update_on_startup=false"}},
+		{name: "extra only", model: "", extra: []string{"--approve-for-me"}, want: []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "-c", "check_for_update_on_startup=false", "--approve-for-me"}},
+		{name: "model and extra", model: codexModel, extra: []string{"--sandbox", "workspace-write"}, want: []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", codexModel, "-c", "check_for_update_on_startup=false", "--sandbox", "workspace-write"}},
+		{name: "colon model", model: "gpt-6.1-sol:high", extra: nil, want: []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", "gpt-6.1-sol:high", "-c", "check_for_update_on_startup=false"}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -66,8 +66,8 @@ func TestCodexArgs(t *testing.T) {
 		})
 	}
 	modelArgs := profile.Args(codexModel, nil)
-	if count := len(modelArgs); count != 4 {
-		t.Fatalf("Args(codex model) = %#v; want 4 arguments", modelArgs)
+	if count := len(modelArgs); count != 6 {
+		t.Fatalf("Args(codex model) = %#v; want 6 arguments", modelArgs)
 	}
 	if modelArgs[2] != "--model" || modelArgs[3] != codexModel {
 		t.Fatalf("Args(codex model) = %#v; want the model as one unchanged argument", modelArgs)

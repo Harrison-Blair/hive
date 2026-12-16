@@ -3,7 +3,7 @@ title: "A new Codex release stops a Codex spawn at the update dialog"
 description: "Codex shows its update dialog at start when a newer release exists, so spawn reports blocked and sends no brief"
 status: "Resolved 2026-12-13"
 opened: 2026-12-02
-decision: "Only hive agent spawn passes -c check_for_update_on_startup=false to Codex. Bare hive and independent Codex sessions keep their update settings."
+decision: "Each Codex that hive starts gets -c check_for_update_on_startup=false, the coordinator too since 2026-12-15. Bare hive runs codex update before its picker. Independent Codex sessions keep their update settings."
 ---
 
 **Issue:** When a newer Codex release exists, Codex shows an update dialog at
@@ -76,3 +76,12 @@ a scratch Codex home advertised 0.999.0 in `version.json` with
 `CODEX_MANAGED_BY_NPM=1`. The original spawn stopped at the update dialog.
 With the override, spawn reached sign-in without credentials. Bare `hive`
 and direct Codex still showed the update dialog.
+
+**Update 2026-12-15:** The setting moved from the arguments of spawn into the
+start arguments of the Codex profile, so the coordinator of bare `hive` gets it
+too. Bare `hive` now runs `claude update`, `codex update`, and `pi update`
+before its picker, so the coordinator needs no dialog to get a new release. The
+start line of a spawn did not change. Checked with codex-cli 0.178.0 and the
+same scratch setup: Codex with no setting showed `Update available · 0.178.0 →
+0.999.0`, and the coordinator of bare `hive` reached sign-in with no dialog,
+after its own `codex update` had failed.
