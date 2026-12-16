@@ -84,10 +84,10 @@ func Main(home, dir, guideText string, in io.Reader, out io.Writer) error {
 
 // Run updates the harness CLIs, shows the picker, saves the choice and the
 // coordinator record, labels the tab of the pane with the coordinator name,
-// and then replaces this process with the harness. When a live agent in another pane has the name
-// by then, for example another bare hive that resolved the same name, the
-// record gets the next free name of the directory. A quit returns nil and
-// writes nothing.
+// and then replaces this process with the harness. When a live agent in
+// another pane has the name by then, for example another bare hive that
+// resolved the same name, the record gets the next free name of the
+// directory. A quit returns nil and writes nothing.
 func Run(opts Options) error {
 	logger := opts.Logger.With("command", "hive", "agent_id", opts.Name)
 	opts.Update()

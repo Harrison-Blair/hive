@@ -121,7 +121,7 @@ func TestRootHelpDescribesPublicCommandsAndFlags(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{[]string{"--help"}, []string{"pick a harness and a model", "\n  agent ", "\n  guide ", "\n  version ", "\n  worktree "}},
+		{[]string{"--help"}, []string{"update the harness CLIs, pick a harness and a model", "\n  agent ", "\n  guide ", "\n  version ", "\n  worktree "}},
 		{[]string{"agent", "--help"}, []string{"manage agents in herdr panes", "\n  graph "}},
 		{[]string{"agent", "graph", "--help"}, []string{"show a live graph of the agents"}},
 		{[]string{"guide", "--help"}, []string{"print the full agent-friendly CLI reference"}},

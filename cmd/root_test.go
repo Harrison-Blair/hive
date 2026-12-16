@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,6 +42,13 @@ func TestMain(m *testing.M) {
 	}
 	if err := os.Setenv("PATH", fakes+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
 		panic(err)
+	}
+	// A temporary directory on a noexec mount hides the fakes from LookPath, and
+	// the next CLI on PATH would run.
+	for _, name := range []string{"claude", "codex", "pi"} {
+		if path, err := exec.LookPath(name); path != filepath.Join(fakes, name) {
+			panic(fmt.Sprintf("%s resolves to %q (%v), not to the fake in %s: set TMPDIR to a directory that can run files", name, path, err, fakes))
+		}
 	}
 	code := m.Run()
 	_ = os.RemoveAll(fakes)

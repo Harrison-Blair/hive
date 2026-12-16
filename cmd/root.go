@@ -27,7 +27,7 @@ import (
 func NewRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "hive",
-		Short:         "pick a harness and a model, then run the coordinator in this pane",
+		Short:         "update the harness CLIs, pick a harness and a model, then run the coordinator in this pane",
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
