@@ -262,8 +262,12 @@ func TestHeaderIsOneRowWithOnlyTheClock(t *testing.T) {
 			if row, want := ansi.Strip(lines[0]), strings.Repeat(" ", width-12)+"14:22:05    "; row != want {
 				t.Errorf("%s at width %d: header = %q; want %q", name, width, row, want)
 			}
-			if row := ansi.Strip(lines[1]); !strings.HasPrefix(row, tc.body) {
+			row := ansi.Strip(lines[1])
+			if !strings.HasPrefix(row, tc.body) {
 				t.Errorf("%s at width %d: second row = %q; want it to start with %q", name, width, row, tc.body)
+			}
+			if name == "no agents" && row != tc.body {
+				t.Errorf("%s at width %d: second row = %q; want the whole row %q", name, width, row, tc.body)
 			}
 		}
 	}
