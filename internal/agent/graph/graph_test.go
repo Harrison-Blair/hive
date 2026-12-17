@@ -50,11 +50,11 @@ func opened(t *testing.T, entries []list.Entry, width, height int) Model {
 	return update(t, m, fetchedMsg{entries: entries, at: clock})
 }
 
-// loaded returns an opened model after the key press that shows the outline
-// on the first card.
+// loaded returns an opened model in tree mode after the key press that shows
+// the outline on the first card.
 func loaded(t *testing.T, entries []list.Entry, width, height int) Model {
 	t.Helper()
-	return key(t, opened(t, entries, width, height), tea.KeyDown)
+	return key(t, key(t, opened(t, entries, width, height), 'g'), tea.KeyDown)
 }
 
 func update(t *testing.T, m Model, msg tea.Msg) Model {
@@ -798,26 +798,26 @@ func TestRefreshKeepsAVisibleOutline(t *testing.T) {
 	}
 }
 
-// TestWideTreeOpensAsAfterEsc draws one root with six children at 80 columns.
-// Its root card is right of the first 80 columns of the board.
-func TestWideTreeOpensAsAfterEsc(t *testing.T) {
+// TestWideTreeAfterOpenAndGIsAsAfterEsc draws one root with six children at
+// 80 columns.
+func TestWideTreeAfterOpenAndGIsAsAfterEsc(t *testing.T) {
 	entries := []list.Entry{entry("r", "", "idle", "pi", "m", 0)}
 	for _, name := range []string{"k1", "k2", "k3", "k4", "k5", "k6"} {
 		entries = append(entries, entry(name, "r", "idle", "pi", "m", 0))
 	}
-	text := screen(opened(t, entries, 80, 30))
+	text := screen(key(t, opened(t, entries, 80, 30), 'g'))
 	if !strings.Contains(text, "○ r ") || strings.ContainsAny(text, "┏┃") {
 		t.Fatalf("want the root card in view with no outline:\n%s", text)
 	}
 	if esc := screen(key(t, loaded(t, entries, 80, 30), tea.KeyEscape)); text != esc {
-		t.Fatalf("open differs from a visible outline and esc:\n%s\n---\n%s", text, esc)
+		t.Fatalf("open and g differs from a visible outline and esc:\n%s\n---\n%s", text, esc)
 	}
 }
 
 func TestHintOmitsEscHideWhileNoOutlineShows(t *testing.T) {
-	m := opened(t, fixture(), 140, 50)
+	m := key(t, opened(t, fixture(), 140, 50), 'g')
 	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move · enter details · g list · r refresh · q quit") {
-		t.Fatalf("tree hint at open:\n%s", text)
+		t.Fatalf("tree hint while hidden:\n%s", text)
 	}
 	m = key(t, m, 'g')
 	if text := screen(m); !strings.Contains(text, " [list] ←↑↓→ move · enter details · g tree · r refresh · q quit") {
@@ -912,8 +912,13 @@ func TestGraphKeysShowEscHide(t *testing.T) {
 	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move · enter details · esc hide · g list · r refresh · q quit") {
 		t.Fatalf("tree key hints have no esc hide:\n%s", text)
 	}
-	if text := screen(key(t, m, 'g')); !strings.Contains(text, " [list] ←↑↓→ move · enter details · esc hide · g tree · r refresh · q quit") {
+	m = key(t, m, 'g')
+	if text := screen(m); !strings.Contains(text, " [list] ←↑↓→ move · enter details · esc hide · g tree · r refresh · q quit") {
 		t.Fatalf("list key hints have no esc hide:\n%s", text)
+	}
+	m = key(t, m, 'g')
+	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move · enter details · esc hide · g list · r refresh · q quit") || strings.Contains(text, "├─│") || !strings.Contains(text, "├───") {
+		t.Fatalf("g does not switch from the list to the tree while the outline shows:\n%s", text)
 	}
 }
 

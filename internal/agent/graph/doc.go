@@ -11,14 +11,14 @@
 // children of one parent in one checkout top directory, and each agent that
 // a member started in that checkout. A root, or a group of one agent, gets
 // no box. The children of a parent are units, a box or a single card, in name
-// order of their first agent. The graph opens in tree mode: each unit takes
-// one track for each leaf, each parent card is over its first unit, a card
-// beside a box is in the row of the cards of the box, and an agent that a
-// member of a box started in another checkout is below the box. g switches
-// to list mode, where a pod is one track, each child is 3 cells right of its
-// parent and ends in the same column, and a box holds the cards of its group
-// one below the other, and back. The board scrolls down and sideways to keep
-// the selected card on the screen.
+// order of their first agent. The graph opens in list mode: a pod is one
+// track, each child is up to 3 cells right of its parent and ends in the same
+// column, and a box holds the cards of its group one below the other. g
+// switches to tree mode, where each unit takes one track for each leaf, each
+// parent card is over its first unit, a card beside a box is in the row of
+// the cards of the box, and an agent that a member of a box started in
+// another checkout is below the box, and back. The board scrolls down and
+// sideways to keep the selected card on the screen.
 // The footer shows the legend and the keys on one row when both fit, else on
 // two rows.
 //
