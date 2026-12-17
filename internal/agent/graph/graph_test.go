@@ -716,8 +716,8 @@ func TestNarrowCardKeepsTheGlyph(t *testing.T) {
 
 func TestShortDetailsShowTimeInState(t *testing.T) {
 	for height, want := range map[int]string{
-		16: "pod status harness model pane parent cwd worktree session started elapsed",
-		15: "pod status harness model pane parent cwd worktree session started",
+		15: "pod status harness model pane parent cwd worktree session started elapsed",
+		14: "pod status harness model pane parent cwd worktree session started",
 	} {
 		m := key(t, loaded(t, []list.Entry{entry("w", "", "idle", "pi", "m", 10*time.Minute)}, 80, height), tea.KeyEnter)
 		text := screen(m)
@@ -736,15 +736,22 @@ func TestShortDetailsShowTimeInState(t *testing.T) {
 	}
 }
 
+// TestUpdatedTimeIsWhenTheFetchReturned proves that a failed refresh shows the
+// time when the last good fetch returned, not the clock tick before it or the
+// time of the failure.
 func TestUpdatedTimeIsWhenTheFetchReturned(t *testing.T) {
 	now := clock
-	m := New(Options{Fetch: fetchOf(fixture()), Now: func() time.Time { return now }})
+	var fail error
+	m := New(Options{Fetch: func(context.Context) ([]list.Entry, error) { return fixture(), fail }, Now: func() time.Time { return now }})
 	m = update(t, m, tea.WindowSizeMsg{Width: 140, Height: 50})
 	m = update(t, m, clockMsg(clock.Add(time.Second)))
 	now = clock.Add(2500 * time.Millisecond)
 	m = update(t, m, m.fetch()())
-	if text := screen(m); !strings.Contains(text, " updated 14:22:07") {
-		t.Fatalf("status does not show the time when the fetch returned:\n%s", text)
+	m = update(t, m, clockMsg(clock.Add(4*time.Second)))
+	now, fail = clock.Add(5500*time.Millisecond), errors.New("herdr: boom")
+	m = update(t, m, m.fetch()())
+	if row := ansi.Strip(viewLines(m)[0]); !strings.HasPrefix(row, "   ! refresh failed: herdr: boom · showing 14:22:07 ") {
+		t.Fatalf("header = %q; want the time when the good fetch returned", row)
 	}
 }
 
