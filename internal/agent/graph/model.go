@@ -94,7 +94,7 @@ type Model struct {
 
 // New returns a model that fetches at start and then each second.
 func New(options Options) Model {
-	return Model{options: options, now: options.Now(), fetching: true}
+	return Model{options: options, now: options.Now(), fetching: true, list: true}
 }
 
 // Init starts the first fetch and the clock.

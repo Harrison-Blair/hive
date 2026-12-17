@@ -140,23 +140,23 @@ func TestNarrowTreeNavigationFollowsSelection(t *testing.T) {
 	}
 }
 
-func TestGraphOpensInTreeModeAndGSwitches(t *testing.T) {
-	m := loaded(t, fixture(), 140, 50)
+func TestGraphOpensInListModeAndGSwitches(t *testing.T) {
+	m := opened(t, fixture(), 140, 50)
 	text := screen(m)
-	if !strings.Contains(text, " [tree] ←↑↓→ move · enter details · esc hide · g list · r refresh · q quit") {
-		t.Fatalf("the graph does not open in tree mode:\n%s", text)
+	if !strings.Contains(text, " [list] ←↑↓→ move · enter details · g tree · r refresh · q quit") {
+		t.Fatalf("the graph does not open in list mode:\n%s", text)
 	}
-	if strings.Contains(text, "├─│") || !strings.Contains(text, "├───") {
-		t.Fatalf("tree mode draws the list:\n%s", text)
+	if !strings.Contains(text, "├─│") || strings.Contains(text, "├───") {
+		t.Fatalf("list mode draws the tree:\n%s", text)
 	}
 	m = key(t, m, 'g')
 	text = screen(m)
-	if !strings.Contains(text, " [list] ←↑↓→ move · enter details · esc hide · g tree · r refresh · q quit") || !strings.Contains(text, "├─│") || strings.Contains(text, "├───") {
-		t.Fatalf("g does not switch to the list:\n%s", text)
+	if !strings.Contains(text, " [tree] ←↑↓→ move · enter details · g list · r refresh · q quit") || strings.Contains(text, "├─│") || !strings.Contains(text, "├───") {
+		t.Fatalf("g does not switch to the tree:\n%s", text)
 	}
 	m = key(t, m, 'g')
-	if text := screen(m); !strings.Contains(text, " [tree] ") || strings.Contains(text, "├─│") {
-		t.Fatalf("a second g does not switch back to the tree:\n%s", text)
+	if text := screen(m); !strings.Contains(text, " [list] ") || !strings.Contains(text, "├─│") || strings.Contains(text, "├───") {
+		t.Fatalf("a second g does not switch back to the list:\n%s", text)
 	}
 }
 

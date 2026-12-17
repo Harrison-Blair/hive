@@ -324,7 +324,8 @@ func TestGroupsOfTheBrief(t *testing.T) {
 	}
 }
 
-// boxedModel is a model of picture D after its first fetch and a key press.
+// boxedModel is a model of picture D in tree mode after its first fetch and
+// the key press that shows the outline.
 func boxedModel(t *testing.T, width, height int) Model {
 	t.Helper()
 	entries, groups := pictureB()
@@ -334,7 +335,7 @@ func boxedModel(t *testing.T, width, height int) Model {
 	m := New(Options{Fetch: fetchOf(entries), Now: func() time.Time { return clock }})
 	m = update(t, m, tea.WindowSizeMsg{Width: width, Height: height})
 	m = update(t, m, fetchedMsg{entries: entries, checkouts: labels, tops: tops, at: clock})
-	return key(t, m, tea.KeyDown)
+	return key(t, key(t, m, 'g'), tea.KeyDown)
 }
 
 // TestArrowsReachEachCardInABoxAndTheBoardScrolls walks picture D in a
