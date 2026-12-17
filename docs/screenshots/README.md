@@ -45,8 +45,10 @@ The layout:
 - List mode: a pod is one track. Each child starts 3 cells right of its
   parent, is 3 cells narrower, and ends in the column of the root. A rail
   joins the children with a tick in the middle row of each child.
-- Header: the title and the status start at column 3, and the clock ends 5
-  cells from the right edge.
+- Header: the images show the header of 2026-12-02, with a title, counts, and
+  an "updated" line from column 3. The graph now has one header row: an
+  optional message from column 3, and the clock, which ends 5 cells from the
+  right edge.
 - Footer: a bar with a dark background. At 200 columns, the legend is on the
   left and the keys are on the right of one row. At 80 columns it has two
   rows. At 80 columns, the `hive` pod is wider than the screen and is cut at

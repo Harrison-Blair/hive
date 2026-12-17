@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -244,29 +245,80 @@ func viewLines(m Model) []string {
 	return strings.Split(m.View().Content, "\n")
 }
 
-// TestHeaderStartsAtColumnThreeAndTheClockEndsFiveFromTheRight checks
-// section 1.4.
-func TestHeaderStartsAtColumnThreeAndTheClockEndsFiveFromTheRight(t *testing.T) {
+// TestHeaderIsOneRowWithOnlyTheClock checks the header when all is well: the
+// clock ends at column width - 5, and the body starts in the second row.
+func TestHeaderIsOneRowWithOnlyTheClock(t *testing.T) {
 	for _, width := range []int{200, 80} {
-		lines := viewLines(loaded(t, fixture(), width, 40))
-		title := ansi.Strip(lines[0])
-		if !strings.HasPrefix(title, "   hive agents · 3 pods · 8 agents ") {
-			t.Errorf("width %d: title %q does not start at column 3", width, title)
-		}
-		if !strings.HasSuffix(title, " 14:22:05    ") || ansi.StringWidth(title) != width {
-			t.Errorf("width %d: title %q; want the clock to end at column %d", width, title, width-5)
-		}
-		if status := ansi.Strip(lines[1]); status != "   updated 14:22:05" {
-			t.Errorf("width %d: status %q; want it at column 3", width, status)
+		pods := loaded(t, fixture(), width, 40)
+		for name, tc := range map[string]struct {
+			m    Model
+			body string
+		}{
+			"pods":      {pods, "╭─ api "},
+			"details":   {key(t, pods, tea.KeyEnter), " ┏━ api-coordinator · esc close "},
+			"no agents": {loaded(t, nil, width, 40), "   no agents"},
+		} {
+			lines := viewLines(tc.m)
+			if row, want := ansi.Strip(lines[0]), strings.Repeat(" ", width-12)+"14:22:05    "; row != want {
+				t.Errorf("%s at width %d: header = %q; want %q", name, width, row, want)
+			}
+			row := ansi.Strip(lines[1])
+			if !strings.HasPrefix(row, tc.body) {
+				t.Errorf("%s at width %d: second row = %q; want it to start with %q", name, width, row, tc.body)
+			}
+			if name == "no agents" && row != tc.body {
+				t.Errorf("%s at width %d: second row = %q; want the whole row %q", name, width, row, tc.body)
+			}
 		}
 	}
-	m := New(Options{Fetch: fetchOf(nil), Now: func() time.Time { return clock }})
-	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	if status := ansi.Strip(viewLines(m)[1]); status != "   loading…" {
-		t.Errorf("status %q; want loading at column 3", status)
-	}
-	if body := ansi.Strip(viewLines(loaded(t, nil, 80, 24))[2]); body != "   no agents" {
-		t.Errorf("no agents line %q; want it at column 3", body)
+}
+
+// TestHeaderShowsTheMessageLeftOfTheClock checks the message from column 3 of
+// the clock row, its colour, and its cut before the clock.
+func TestHeaderShowsTheMessageLeftOfTheClock(t *testing.T) {
+	failed := fetchedMsg{err: errors.New("records: bad")}
+	later := fetchedMsg{err: errors.New("herdr: boom")}
+	good := fetchedMsg{entries: fixture(), at: clock.Add(-3 * time.Second)}
+	for _, tc := range []struct {
+		name  string
+		width int
+		msgs  []tea.Msg
+		want  string
+		style string
+		body  string
+	}{
+		{"before the first refresh ends", 40, nil, "   loading…                 14:22:05    ", style.Dim, ""},
+		{"the first refresh fails", 40, []tea.Msg{failed}, "   ! records: bad           14:22:05    ", style.Error, ""},
+		{"a later refresh fails", 80, []tea.Msg{good, later}, "   ! refresh failed: herdr: boom · showing 14:22:02                 14:22:05    ", style.Error, "╭─ api "},
+		{"the message just fits", 30, []tea.Msg{failed}, "   ! records: bad 14:22:05    ", style.Error, ""},
+		{"the message is one cell too long", 29, []tea.Msg{failed}, "   ! records: b… 14:22:05    ", style.Error, ""},
+		{"the error is much longer", 40, []tea.Msg{good, later}, "   ! refresh failed: herdr… 14:22:05    ", style.Error, "╭─ api "},
+		{"only the clock fits", 12, []tea.Msg{failed}, "14:22:05    ", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := New(Options{Fetch: fetchOf(nil), Now: func() time.Time { return clock }})
+			m = update(t, m, tea.WindowSizeMsg{Width: tc.width, Height: 40})
+			for _, msg := range tc.msgs {
+				m = update(t, m, msg)
+			}
+			lines := viewLines(m)
+			if row := ansi.Strip(lines[0]); row != tc.want {
+				t.Errorf("header = %q\nwant     %q", row, tc.want)
+			}
+			cells := parseCells(lines[0])
+			for x, c := range cells {
+				want := tc.style
+				if x >= len(cells)-12 {
+					want = ""
+				}
+				if c.R != ' ' && c.Style != want {
+					t.Errorf("header cell %d %q has style %q; want %q", x, c.R, c.Style, want)
+				}
+			}
+			if row := ansi.Strip(lines[1]); !strings.HasPrefix(row, tc.body) || tc.body == "" && row != "" {
+				t.Errorf("second row = %q; want it to start with %q", row, tc.body)
+			}
+		})
 	}
 }
 
@@ -309,10 +361,10 @@ func TestFooterHasOneRowWhenTheLegendAndTheKeysFit(t *testing.T) {
 		t.Errorf("the row above the footer holds the legend: %q", above)
 	}
 	if lines := viewLines(m); len(lines) != 40 {
-		t.Errorf("view has %d lines; want 40 with a pod area of 37 rows", len(lines))
+		t.Errorf("view has %d lines; want 40 with a pod area of 38 rows", len(lines))
 	}
-	if m.area() != 37 {
-		t.Errorf("pod area = %d; want 37", m.area())
+	if m.area() != 38 {
+		t.Errorf("pod area = %d; want 38", m.area())
 	}
 	// The hidden and the details key lines are shorter. They end in the same
 	// column, and the footer keeps one row.
@@ -339,11 +391,11 @@ func TestFooterHasTwoRowsWhenTheyDoNotFit(t *testing.T) {
 		if got := strings.TrimRight(string(rows[1]), " "); got != wantKeys {
 			t.Errorf("width %d: key row = %q; want %q", width, got, wantKeys)
 		}
-		if m.area() != 36 {
-			t.Errorf("width %d: pod area = %d; want 36", width, m.area())
+		if m.area() != 37 {
+			t.Errorf("width %d: pod area = %d; want 37", width, m.area())
 		}
 	}
-	if m := loaded(t, fixture(), 143, 40); m.area() != 37 {
-		t.Errorf("width 143: pod area = %d; want 37 with a one-row footer", m.area())
+	if m := loaded(t, fixture(), 143, 40); m.area() != 38 {
+		t.Errorf("width 143: pod area = %d; want 38 with a one-row footer", m.area())
 	}
 }

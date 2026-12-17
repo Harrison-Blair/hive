@@ -16,8 +16,8 @@ import (
 const (
 	refreshInterval = time.Second
 	fetchTimeout    = 5 * time.Second
-	// headerRows are the rows above the pod area: the title and the status.
-	headerRows   = 2
+	// headerRows is the one row above the pod area: the message and the clock.
+	headerRows   = 1
 	defaultWidth = 80
 )
 
@@ -392,9 +392,7 @@ func (m *Model) syncSpinner() tea.Cmd {
 // View draws the screen.
 func (m Model) View() tea.View {
 	width := m.screenWidth()
-	agents := len(m.entries)
-	title := fmt.Sprintf("   hive agents · %d %s · %d %s", len(m.pods), plural(len(m.pods), "pod"), agents, plural(agents, "agent"))
-	lines := []string{split(title, m.now.Format("15:04:05")+"    ", width), m.status()}
+	lines := []string{split(m.status(), m.now.Format("15:04:05")+"    ", width)}
 	var body []string
 	switch {
 	case m.details:
@@ -428,6 +426,7 @@ func (m Model) View() tea.View {
 	return view
 }
 
+// status is the message left of the clock, or "" when all is well.
 func (m Model) status() string {
 	switch {
 	case m.err != "" && m.loaded:
@@ -437,7 +436,7 @@ func (m Model) status() string {
 	case !m.loaded:
 		return style.Color(style.Dim, "   loading…")
 	}
-	return style.Color(style.Dim, "   updated "+m.fetchedAt.Format("15:04:05"))
+	return ""
 }
 
 func (m Model) keys() string {
@@ -586,11 +585,4 @@ func split(left, right string, width int) string {
 		left = ansi.Truncate(left, max(0, room-1), "…")
 	}
 	return left + strings.Repeat(" ", max(0, room-ansi.StringWidth(left))) + right
-}
-
-func plural(n int, word string) string {
-	if n == 1 {
-		return word
-	}
-	return word + "s"
 }
