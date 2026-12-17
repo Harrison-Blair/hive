@@ -912,8 +912,13 @@ func TestGraphKeysShowEscHide(t *testing.T) {
 	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move · enter details · esc hide · g list · r refresh · q quit") {
 		t.Fatalf("tree key hints have no esc hide:\n%s", text)
 	}
-	if text := screen(key(t, m, 'g')); !strings.Contains(text, " [list] ←↑↓→ move · enter details · esc hide · g tree · r refresh · q quit") {
+	m = key(t, m, 'g')
+	if text := screen(m); !strings.Contains(text, " [list] ←↑↓→ move · enter details · esc hide · g tree · r refresh · q quit") {
 		t.Fatalf("list key hints have no esc hide:\n%s", text)
+	}
+	m = key(t, m, 'g')
+	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move · enter details · esc hide · g list · r refresh · q quit") || strings.Contains(text, "├─│") || !strings.Contains(text, "├───") {
+		t.Fatalf("g does not switch from the list to the tree while the outline shows:\n%s", text)
 	}
 }
 
