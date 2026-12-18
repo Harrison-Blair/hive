@@ -4,57 +4,96 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isContextOverflow, isRetryableAssistantError } from "@earendil-works/pi-ai";
+import type { CustomMessageEntryDraft, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { replaceControlCharacters, stripTerminalSequences, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+
+const customType = "hive-inbox";
 
 export default function (pi: ExtensionAPI) {
 	const dir = path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), "hive-pi");
 	const socket = path.join(dir, `${process.pid}.sock`);
 	let ctx: ExtensionContext | undefined;
 	let server: net.Server | undefined;
-	// pi 1.4.0 rejects a message without deliverAs while a run starts or runs,
-	// and every message during a manual compaction, and drops a rejected
-	// message. So one message goes to an idle pi; the next ones wait until its
-	// run starts and then go as steering messages, which pi delivers after the
-	// tool calls of the current turn. While pi is neither idle nor in a run, the
-	// queue waits and checks again every 250 ms.
-	const queue: string[] = [];
-	let running = false; // from agent_start to agent_settled
-	let sentAt = 0; // when a message went to an idle pi whose run has not started yet
+
+	pi.registerMessageRenderer(customType, (message, { expanded, keyText, outputPad }, theme) => {
+		// Match Pi's Text tab width before cleanup merges adjacent controls.
+		const lines = String(message.content).split("\n")
+			.map((line) => replaceControlCharacters(stripTerminalSequences(line).replaceAll("\t", "   ")));
+		if (expanded) return new Text(lines.join("\n"), outputPad, 0);
+
+		const first = lines[0];
+		const key = keyText("app.tools.expand");
+		const hint = key && theme.fg("dim", ` (${key} to expand)`);
+		const label = first.slice(0, first.indexOf(":") + 1);
+		const minWidthWithHint = visibleWidth(label + " …" + hint);
+		const preview = first.trimEnd() + " …";
+		return {
+			render(width) {
+				const space = Math.max(1, width - 2 * outputPad);
+				const pad = " ".repeat(Math.min(outputPad, width - 1));
+				if (lines.length === 1 && visibleWidth(first) <= space) return [pad + first];
+				const suffix = minWidthWithHint <= space ? hint : "";
+				return [pad + truncateToWidth(preview, space - visibleWidth(suffix), "…") + suffix];
+			},
+			invalidate() {},
+		};
+	});
+
+	// Restoring queued input in Pi also clears invisible steering messages.
+	// Keep reports here until Pi can start a run or append them after tools.
+	const queue: CustomMessageEntryDraft[] = [];
+	let run: "active" | "cancelled" | undefined; // from agent_start to agent_settled
+	let failedTurn: { id: string; appended: boolean; canRetry: boolean } | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined; // at most one
 	let active = false; // from session_start to session_shutdown
 	const pump = () => {
 		clearTimeout(timer);
 		timer = undefined;
-		if (!active) return;
-		try {
-			while (queue.length > 0) {
-				if (running) pi.sendUserMessage(queue.shift()!, { deliverAs: "steer" });
-				else if (Date.now() - sentAt < 10_000 || !ctx?.isIdle()) break;
-				else {
-					sentAt = Date.now();
-					pi.sendUserMessage(queue.shift()!);
-				}
-			}
-		} catch {
-			// A socket callback never throws: an error there would end pi.
-		}
-		if (queue.length > 0) timer = setTimeout(pump, 250);
+		if (run || !queue.length) return;
+		if (ctx?.isIdle()) pi.sendMessage(queue.shift()!, { triggerTurn: true });
+		else timer = setTimeout(pump, 250); // e.g. manual compaction
 	};
 	const receive = (line: string) => {
 		try {
 			const text = JSON.parse(line).text;
-			if (typeof text === "string") queue.push(text);
+			if (typeof text === "string") queue.push({ type: "custom_message", customType, content: text, display: true });
 		} catch {
 			// Skip a line that is not a hive message.
 		}
 	};
 	pi.on("agent_start", () => {
-		running = true;
-		sentAt = 0;
-		pump();
+		run = "active";
+		failedTurn = undefined;
 	});
-	pi.on("agent_settled", () => {
-		running = false;
+	pi.on("turn_end", ({ entries, outcome, messageEntryId, message }) => {
+		// Pi can skip a threshold summary and continue in the same run.
+		run = "active";
+		if (outcome === "error" && message.role === "assistant") {
+			const canRetry = !isContextOverflow(message) && isRetryableAssistantError(message);
+			failedTurn = { id: messageEntryId, appended: queue.length > 0, canRetry };
+		}
+		if (!queue.length) return;
+		// With no tool calls or typed input, Pi needs an explicit continuation.
+		return { entries: [...entries, ...queue.splice(0)], continue: outcome === "completed" };
+	});
+	pi.on("session_compact_failed", ({ aborted }) => {
+		if (run && aborted) run = "cancelled";
+	});
+	pi.on("agent_before_settle", ({ context }) => {
+		if (!failedTurn || run === "cancelled") return;
+		// Pi ignores turn_end continuation on error. A retry starts a new run.
+		// Both Esc during retry backoff and overflow recovery omit the failed
+		// message with aborted=false. Only the former cancels delivery.
+		const { id, appended, canRetry } = failedTurn;
+		if (canRetry && context.contextEntries.some((e) => e.sourceEntry.id === id && !e.messages.length)) run = "cancelled";
+		else if (appended) return { continue: true };
+	});
+	pi.on("agent_settled", ({ aborted }) => {
+		if (aborted || run === "cancelled") {
+			for (const message of queue.splice(0)) pi.sendMessage(message);
+		}
+		run = undefined;
 		pump();
 	});
 	pi.on("session_start", (_event, context) => {

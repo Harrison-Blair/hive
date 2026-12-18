@@ -66,9 +66,9 @@ func (piProfile) Trust() Trust {
 }
 
 // inboxExtension is the Pi extension of the native message path. It listens
-// on $XDG_RUNTIME_DIR/hive-pi/<pid>.sock and passes each line to
-// pi.sendUserMessage: as a new turn when Pi is idle, else as a steering
-// message that Pi delivers after the tool calls of the current turn.
+// on $XDG_RUNTIME_DIR/hive-pi/<pid>.sock. Each report is a custom message
+// with an expandable preview, outside the editable prompt queue. It starts a
+// run when Pi is idle or joins the current run after the tool calls.
 //
 //go:embed hive-inbox.ts
 var inboxExtension []byte
