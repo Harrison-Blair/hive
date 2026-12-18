@@ -9,38 +9,87 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
 
-// fakePi loads the extension with a fake pi API and starts a session. Its
-// sendUserMessage acts as AgentSession.prompt of pi 1.4.0 does: after an
-// await, it rejects every message during a compaction, and a message without
-// deliverAs during a run; else it starts a run of 300 ms or queues the
-// message with its deliverAs mode as the event. Each outcome is one JSON line
-// on stdout. A stdin line "compact"
-// runs a manual compaction of 500 ms. A stdin line "timers" prints the count of
-// pending timers as event "timers". A stdin line "shutdown" ends the session,
-// emits agent_settled 600 ms later as a run that settles late does, and prints
-// the count of timers 1 s later.
+// Stand in for Pi's TUI in plain Node. The layout tests use single-cell text.
+const fakeTUI = `
+export const visibleWidth = s => s.length;
+export function truncateToWidth(s, width, mark) {
+	if (width <= 0) return "";
+	return s.length <= width ? s : s.slice(0, width - mark.length) + mark;
+}
+export const stripTerminalSequences = s => s.replace(/\x1b\[\d+m/g, "");
+export const replaceControlCharacters = s => s.replace(/\p{Cc}+/gu, " ");
+export class Text {
+	constructor(text, pad) { this.text = text; this.pad = pad; }
+	render() { return this.text.split("\n").map(line => " ".repeat(this.pad) + line); }
+}
+`
+
+// A provider error can match both classifiers. Pi handles overflow first.
+const fakeAI = `
+export const isContextOverflow = message => message.errorMessage.includes("prompt is too long");
+export const isRetryableAssistantError = message => message.errorMessage.includes("server error");
+`
+
+// fakePi reports what the extension sends to Pi 1.10. A custom message can
+// start an idle run. At turn_end Pi appends the returned entries and honors
+// a continuation on success. A failed request ends the low-level loop. Pi
+// can still continue at agent_before_settle. Report steering separately
+// because restoring input clears both kinds of steering messages.
 const fakePi = `
+import assert from "node:assert/strict";
 const ext = await import(process.argv[2]);
 const handlers = {};
+let renderer;
 let running = false;
 let compacting = false;
-const emit = (event) => handlers[event]?.({ type: event }, context);
+let abort = false;
+let outcome, omitted;
+const emit = (type, fields) => handlers[type]?.({ type, ...fields }, context);
 const context = { isIdle: () => !running && !compacting };
 const out = (event, text) => console.log(JSON.stringify({ event, text }));
+function report(event, message) {
+	assert.equal(message.customType, "hive-inbox");
+	assert.equal(message.display, true);
+	out(event, message.content);
+}
+function finish() {
+	const prior = { type: "custom", customType: "other" };
+	const result = emit("turn_end", { entries: [prior], outcome: abort ? "aborted" : "completed" });
+	const entries = result?.entries ?? [prior];
+	assert.deepEqual(entries[0], prior);
+	for (const entry of entries.slice(1)) {
+		assert.equal(entry.type, "custom_message");
+		report(result.continue ? "continued" : "stored", entry);
+	}
+	if (result?.continue) {
+		assert(entries.length > 1, "continuation without a report");
+		return setTimeout(finish, 20);
+	}
+	if (!abort) {
+		const settled = emit("agent_before_settle", { outcome: "completed", entries: [], context: { contextEntries: [] } });
+		assert(!settled?.continue, "another continuation without a new report");
+	}
+	running = false;
+	emit("agent_settled", { aborted: abort });
+	out("idle", "");
+}
 ext.default({
 	on: (event, handler) => { handlers[event] = handler; },
-	sendUserMessage: async (text, options) => {
-		await new Promise((resolve) => setTimeout(resolve, 20));
-		if (compacting) return out("rejected", text);
-		if (running) return out(options?.deliverAs ?? "rejected", text);
+	registerMessageRenderer: (type, render) => { if (type === "hive-inbox") renderer = render; },
+	sendUserMessage: text => out("editable", text),
+	sendMessage: (message, options) => {
+		if (compacting) return out("rejected", message.content);
+		if (running) return out("steer", message.content);
+		if (!options?.triggerTurn) return report("stored", message);
 		running = true;
-		emit("agent_start");
-		out("started", text);
-		setTimeout(() => { running = false; emit("agent_settled"); }, 300);
+		report("started", message);
+		setTimeout(() => emit("agent_start"), 20);
+		setTimeout(finish, 300);
 	},
 });
 handlers.session_start({}, context);
@@ -48,6 +97,52 @@ process.stdin.setEncoding("utf8");
 const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
 process.stdin.on("data", (command) => {
 	if (command.trim() === "timers") return out("timers", String(timers()));
+	if (command.trim() === "abort") { abort = true; return; }
+	if (command.trim() === "work") {
+		running = true;
+		emit("agent_start");
+		return out("working", "");
+	}
+	if (["normal", "edited", "editedError", "failure", "retry", "cleanup", "overflow", "summary", "cancel", "threshold"].includes(command.trim())) {
+		const phase = command.trim();
+		const overflow = ["overflow", "summary", "cancel"].includes(phase);
+		outcome = overflow || ["failure", "retry", "editedError"].includes(phase) ? "error" : "completed";
+		omitted = overflow || ["retry", "edited", "editedError"].includes(phase);
+		const errorMessage = phase === "editedError" ? "invalid request" : "server error";
+		const message = { role: "assistant", errorMessage: overflow ? "prompt is too long; server error" : errorMessage };
+		const result = emit("turn_end", { entries: [], outcome, messageEntryId: "last", message });
+		for (const entry of result?.entries ?? []) report("appended", entry);
+		if (["summary", "cancel", "threshold"].includes(phase)) {
+			emit("session_compact_failed", { reason: overflow ? "overflow" : "threshold", aborted: phase !== "summary" });
+		}
+		abort = phase === "cleanup";
+		return out("between", "");
+	}
+	if (command.trim() === "settle") {
+		assert.equal(timers(), 0, "polling during a run");
+		if (!abort) {
+			// Retry cancellation, overflow recovery and context edits all omit attempts.
+			const contextEntries = [
+				{ sourceEntry: { id: "earlier" }, messages: [] },
+				{ sourceEntry: { id: "last" }, messages: omitted ? [] : [{ role: "assistant" }] },
+			];
+			const result = emit("agent_before_settle", { outcome, entries: [], context: { contextEntries } });
+			if (result?.continue) {
+				out("continued", "");
+				emit("agent_start");
+				return finish();
+			}
+		}
+		running = false;
+		emit("agent_settled", { aborted: abort });
+		return out("idle", "");
+	}
+	if (command.startsWith("{")) {
+		const { content, width, expanded, key } = JSON.parse(command);
+		const keyText = id => { assert.equal(id, "app.tools.expand"); return key; };
+		const component = renderer({ content }, { expanded, keyText, outputPad: 1 }, { fg: (_, s) => s });
+		return out("render", component.render(width).join("\n"));
+	}
 	if (command.trim() === "shutdown") {
 		emit("session_shutdown");
 		setTimeout(() => emit("agent_settled"), 600);
@@ -55,7 +150,11 @@ process.stdin.on("data", (command) => {
 	}
 	compacting = true;
 	out("compacting", "");
-	setTimeout(() => { compacting = false; emit("session_compact"); }, 500);
+	setTimeout(() => {
+		compacting = false;
+		if (command.trim() === "cancelManual") emit("session_compact_failed", { reason: "manual", aborted: true });
+		else emit("session_compact");
+	}, 500);
 });
 `
 
@@ -76,6 +175,18 @@ func runExtension(t *testing.T) (string, io.Writer, <-chan event) {
 	runner := filepath.Join(dir, "fake-pi.mjs")
 	if err := os.WriteFile(extension, inboxExtension, 0o644); err != nil {
 		t.Fatal(err)
+	}
+	for name, source := range map[string]string{"pi-tui": fakeTUI, "pi-ai": fakeAI} {
+		module := filepath.Join(dir, "node_modules", "@earendil-works", name)
+		if err := os.MkdirAll(module, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(module, "package.json"), []byte(`{"type":"module","main":"index.js"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(module, "index.js"), []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(runner, []byte(fakePi), 0o644); err != nil {
 		t.Fatal(err)
@@ -119,10 +230,10 @@ func runExtension(t *testing.T) (string, io.Writer, <-chan event) {
 }
 
 // writeTo writes each part to socket in its own write, 200 ms apart, and
-// closes the connection.
+// waits for the extension to process the end of the connection.
 func writeTo(t *testing.T, socket string, parts ...string) {
 	t.Helper()
-	conn, err := net.Dial("unix", socket)
+	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: socket, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +245,15 @@ func writeTo(t *testing.T, socket string, parts ...string) {
 		if _, err := conn.Write([]byte(part)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := conn.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, conn); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -151,12 +271,21 @@ func nextEvent(t *testing.T, events <-chan event) event {
 	return event{}
 }
 
+func wantEvents(t *testing.T, events <-chan event, want ...event) {
+	t.Helper()
+	for _, e := range want {
+		if got := nextEvent(t, events); got != e {
+			t.Fatalf("pi event = %+v; want %+v", got, e)
+		}
+	}
+}
+
 // nextText returns the text of the next event, and fails the test unless pi
 // accepted it.
 func nextText(t *testing.T, events <-chan event) string {
 	t.Helper()
 	e := nextEvent(t, events)
-	if e.Event != "started" && e.Event != "steer" {
+	if e.Event != "started" && e.Event != "continued" {
 		t.Fatalf("pi event = %+v; want an accepted message", e)
 	}
 	return e.Text
@@ -170,7 +299,7 @@ func TestPiExtensionKeepsACharacterSplitAcrossWrites(t *testing.T) {
 	// ⬢ takes bytes 9 to 11.
 	writeTo(t, socket, line[:10], line[10:])
 	if got := nextText(t, texts); got != "⬢ boss: héllo" {
-		t.Fatalf("sendUserMessage got %q; want ⬢ boss: héllo", got)
+		t.Fatalf("pi got %q; want ⬢ boss: héllo", got)
 	}
 }
 
@@ -181,24 +310,125 @@ func TestPiExtensionSurvivesBadRecords(t *testing.T) {
 	socket, _, texts := runExtension(t)
 	writeTo(t, socket, `{"text":"⬢ boss: cut off`)
 	writeTo(t, socket, `{"text":"⬢ boss: no newline"}`)
-	writeTo(t, socket, "not json\n", `{"other":1}`+"\n", `{"text":"⬢ boss: after"}`+"\n")
+	writeTo(t, socket, "not json\n", `{"other":1}`+"\n"+`{"text":0}`+"\n", `{"text":"⬢ boss: after"}`+"\n")
 	writeTo(t, socket, `{"text":"⬢ boss: next"}`+"\n")
 	for _, want := range []string{"⬢ boss: after", "⬢ boss: next"} {
 		if got := nextText(t, texts); got != want {
-			t.Fatalf("sendUserMessage got %q; want %q", got, want)
+			t.Fatalf("pi got %q; want %q", got, want)
 		}
 	}
 }
 
 // TestPiExtensionSerializesMessagesToAnIdlePi sends three lines at once to an
-// idle pi. The first starts a run, and the others wait for that run and go as
-// steering messages, so pi rejects none and delivers them during the run.
+// idle pi. The first starts a run and the rest arrive at the next boundary.
 func TestPiExtensionSerializesMessagesToAnIdlePi(t *testing.T) {
 	socket, _, events := runExtension(t)
-	writeTo(t, socket, `{"text":"one"}`+"\n"+`{"text":"two"}`+"\n"+`{"text":"three"}`+"\n")
-	for _, want := range []event{{"started", "one"}, {"steer", "two"}, {"steer", "three"}} {
-		if got := nextEvent(t, events); got != want {
-			t.Fatalf("pi event = %+v; want %+v", got, want)
+	writeTo(t, socket, `{"text":"⬢ boss (parent): héllo\nsecond"}`+"\n"+`{"text":"two"}`+"\n"+`{"text":"three"}`+"\n")
+	wantEvents(t, events, event{"started", "⬢ boss (parent): héllo\nsecond"},
+		event{"continued", "two"}, event{"continued", "three"}, event{"idle", ""})
+	writeTo(t, socket, `{"text":"next"}`+"\n"+`{"text":"last"}`+"\n")
+	wantEvents(t, events, event{"started", "next"}, event{"continued", "last"}, event{"idle", ""})
+}
+
+func TestPiExtensionAbortKeepsEachReportWithoutRestart(t *testing.T) {
+	socket, stdin, events := runExtension(t)
+	if _, err := io.WriteString(stdin, "abort\n"); err != nil {
+		t.Fatal(err)
+	}
+	writeTo(t, socket, `{"text":"first"}`+"\n"+`{"text":"same"}`+"\n"+`{"text":"same"}`+"\n")
+	wantEvents(t, events, event{"started", "first"}, event{"stored", "same"}, event{"stored", "same"}, event{"idle", ""})
+}
+
+// A failed request needs a continuation for reports appended at turn_end.
+// A later arrival starts a fresh run. Esc prevents both kinds of restart.
+func TestPiExtensionAfterTurnEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name, phase string
+		early       bool
+		want        []event
+	}{
+		{"normal", "normal", false, []event{{"started", "late"}, {"idle", ""}}},
+		{"edited", "edited", false, []event{{"started", "late"}, {"idle", ""}}},
+		{"editedError", "editedError", false, []event{{"started", "late"}, {"idle", ""}}},
+		{"cleanup", "cleanup", false, []event{{"stored", "late"}, {"idle", ""}}},
+		{"retry", "retry", false, []event{{"stored", "late"}, {"idle", ""}}},
+		{"failure", "failure", false, []event{{"started", "late"}, {"idle", ""}}},
+		{"failedRequest", "failure", true, []event{{"continued", ""}, {"idle", ""}}},
+		{"cancelledRetry", "retry", true, []event{{"idle", ""}}},
+		{"noSummary", "overflow", true, []event{{"continued", ""}, {"idle", ""}}},
+		{"failedSummary", "summary", true, []event{{"continued", ""}, {"idle", ""}}},
+		{"duringSummary", "summary", false, []event{{"started", "late"}, {"idle", ""}}},
+		{"cancelledSummary", "cancel", true, []event{{"idle", ""}}},
+		{"duringCancelledSummary", "cancel", false, []event{{"stored", "late"}, {"idle", ""}}},
+		{"cancelledThreshold", "threshold", false, []event{{"stored", "late"}, {"idle", ""}}},
+		{"nextTurn", "threshold normal", false, []event{{"started", "late"}, {"idle", ""}}},
+		{"nextFailure", "threshold failure", true, []event{{"continued", ""}, {"idle", ""}}},
+		{"nextOverflow", "threshold summary", false, []event{{"started", "late"}, {"idle", ""}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			socket, stdin, events := runExtension(t)
+			command := func(s string) {
+				t.Helper()
+				if _, err := io.WriteString(stdin, s+"\n"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			command("work")
+			wantEvents(t, events, event{"working", ""})
+			// Esc skips a threshold summary between tool turns without a new agent_start.
+			phase, skipped := strings.CutPrefix(tc.phase, "threshold ")
+			if skipped {
+				command("threshold")
+				wantEvents(t, events, event{"between", ""})
+			}
+			if tc.early {
+				writeTo(t, socket, `{"text":"⬢ build: first\n\tone\n\t\ttwo"}`+"\n")
+			}
+			command(phase)
+			if tc.early {
+				wantEvents(t, events, event{"appended", "⬢ build: first\n\tone\n\t\ttwo"})
+			}
+			wantEvents(t, events, event{"between", ""})
+			if !tc.early {
+				writeTo(t, socket, `{"text":"late"}`+"\n")
+			}
+			command("settle")
+			wantEvents(t, events, tc.want...)
+		})
+	}
+}
+
+func TestPiExtensionPreview(t *testing.T) {
+	_, stdin, events := runExtension(t)
+	const report = "⬢ build: Tests passed.\n42 checks passed on Linux."
+	for _, tc := range []struct {
+		content  string
+		width    int
+		expanded bool
+		key      string
+		want     string
+	}{
+		{report, 58, false, "ctrl+o", " ⬢ build: Tests passed. … (ctrl+o to expand)"},
+		{report, 58, true, "ctrl+o", " ⬢ build: Tests passed.\n 42 checks passed on Linux."},
+		{"⬢ a: ok", 9, false, "alt+x", " ⬢ a: ok"},
+		{"⬢ a: ok!", 9, false, "alt+x", " ⬢ a: o…"},
+		{"⬢ a: \nnext", 48, false, "alt+x", " ⬢ a: … (alt+x to expand)"},
+		{"⬢ a: x\ny", 48, false, "", " ⬢ a: x …"},
+		{"⬢ a: x\ny", 27, false, "ctrl+o", " ⬢ a: … (ctrl+o to expand)"},
+		{"⬢ a: x\ny", 26, false, "ctrl+o", " ⬢ a: x …"},
+		{"⬢ a: x\ny", 1, false, "ctrl+o", "…"},
+		{"⬢ boss (parent): ok\ny", 32, false, "ctrl+o", " ⬢ boss (parent): ok …"},
+		{"⬢ a: \x1b[31mred\x1b[0m\ax", 48, false, "ctrl+o", " ⬢ a: red x"},
+		{"⬢ a: x\t\ty\az", 48, false, "ctrl+o", " ⬢ a: x      y z"},
+		{"⬢ a: x\n\tif ok {\n\t\treturn\n\t}", 48, true, "ctrl+o", " ⬢ a: x\n    if ok {\n       return\n    }"},
+	} {
+		if err := json.NewEncoder(stdin).Encode(map[string]any{
+			"content": tc.content, "width": tc.width, "expanded": tc.expanded, "key": tc.key,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := nextEvent(t, events); got != (event{"render", tc.want}) {
+			t.Errorf("%q at %d columns, expanded=%v: got %q, want %q", tc.content, tc.width, tc.expanded, got.Text, tc.want)
 		}
 	}
 }
@@ -207,16 +437,14 @@ func TestPiExtensionSerializesMessagesToAnIdlePi(t *testing.T) {
 // manual compaction, which rejects every message, and checks that the
 // extension delivers it after the compaction.
 func TestPiExtensionHoldsMessagesDuringCompaction(t *testing.T) {
-	socket, stdin, events := runExtension(t)
-	if _, err := io.WriteString(stdin, "compact\n"); err != nil {
-		t.Fatal(err)
-	}
-	if got := nextEvent(t, events); got.Event != "compacting" {
-		t.Fatalf("pi event = %+v; want compacting", got)
-	}
-	writeTo(t, socket, `{"text":"held"}`+"\n")
-	if got, want := nextEvent(t, events), (event{"started", "held"}); got != want {
-		t.Fatalf("pi event = %+v; want %+v", got, want)
+	for _, command := range []string{"compact", "cancelManual"} {
+		socket, stdin, events := runExtension(t)
+		if _, err := io.WriteString(stdin, command+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		wantEvents(t, events, event{"compacting", ""})
+		writeTo(t, socket, `{"text":"held"}`+"\n")
+		wantEvents(t, events, event{"started", "held"})
 	}
 }
 
@@ -233,7 +461,6 @@ func TestPiExtensionStopsAtShutdown(t *testing.T) {
 	}
 	writeTo(t, socket, `{"text":"one"}`+"\n")
 	writeTo(t, socket, `{"text":"two"}`+"\n")
-	time.Sleep(100 * time.Millisecond) // the second connection end runs pump
 	if _, err := io.WriteString(stdin, "timers\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -246,5 +473,8 @@ func TestPiExtensionStopsAtShutdown(t *testing.T) {
 	}
 	if got, want := nextEvent(t, events), (event{"timers", "0"}); got != want {
 		t.Fatalf("pi event = %+v; want %+v and no message after the shutdown", got, want)
+	}
+	if _, err := os.Stat(socket); !os.IsNotExist(err) {
+		t.Fatalf("socket after shutdown: %v; want not found", err)
 	}
 }
