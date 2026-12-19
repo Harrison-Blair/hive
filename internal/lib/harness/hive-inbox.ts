@@ -9,6 +9,7 @@ import type { CustomMessageEntryDraft, ExtensionAPI, ExtensionContext } from "@e
 import { replaceControlCharacters, stripTerminalSequences, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 const customType = "hive-inbox";
+const amber = (text: string) => `\x1b[38;2;245;185;66m${text}\x1b[39m`; // style.Accent
 
 export default function (pi: ExtensionAPI) {
 	const dir = path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), "hive-pi");
@@ -20,7 +21,8 @@ export default function (pi: ExtensionAPI) {
 		// Match Pi's Text tab width before cleanup merges adjacent controls.
 		const lines = String(message.content).split("\n")
 			.map((line) => replaceControlCharacters(stripTerminalSequences(line).replaceAll("\t", "   ")));
-		if (expanded) return new Text(lines.join("\n"), outputPad, 0);
+		// Text calls its line style after wrapping. Earlier ANSI codes can change word breaks.
+		if (expanded) return new Text(lines.join("\n"), outputPad, 0, amber);
 
 		const first = lines[0];
 		const key = keyText("app.tools.expand");
@@ -32,9 +34,11 @@ export default function (pi: ExtensionAPI) {
 			render(width) {
 				const space = Math.max(1, width - 2 * outputPad);
 				const pad = " ".repeat(Math.min(outputPad, width - 1));
-				if (lines.length === 1 && visibleWidth(first) <= space) return [pad + first];
+				if (lines.length === 1 && visibleWidth(first) <= space) return [pad + amber(first)];
 				const suffix = minWidthWithHint <= space ? hint : "";
-				return [pad + truncateToWidth(preview, space - visibleWidth(suffix), "…") + suffix];
+				const clipped = truncateToWidth(preview, space - visibleWidth(suffix), "…");
+				// Pi inserts resets around the ellipsis, even for plain text.
+				return [pad + amber(stripTerminalSequences(clipped)) + suffix];
 			},
 			invalidate() {},
 		};

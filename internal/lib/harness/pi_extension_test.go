@@ -12,20 +12,36 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Harrison-Blair/hive/internal/lib/style"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Stand in for Pi's TUI in plain Node. The layout tests use single-cell text.
 const fakeTUI = `
-export const visibleWidth = s => s.length;
+export const stripTerminalSequences = s => s.replace(/\x1b\[\d+[mK]/g, "");
+export const visibleWidth = s => stripTerminalSequences(s).length;
 export function truncateToWidth(s, width, mark) {
 	if (width <= 0) return "";
-	return s.length <= width ? s : s.slice(0, width - mark.length) + mark;
+	// Pi resets styles on both sides of an inserted ellipsis.
+	return s.length <= width ? s : s.slice(0, width - mark.length) + "\x1b[0m" + mark + "\x1b[0m";
 }
-export const stripTerminalSequences = s => s.replace(/\x1b\[\d+m/g, "");
 export const replaceControlCharacters = s => s.replace(/\p{Cc}+/gu, " ");
 export class Text {
-	constructor(text, pad) { this.text = text; this.pad = pad; }
-	render() { return this.text.split("\n").map(line => " ".repeat(this.pad) + line); }
+	constructor(text, pad, _, style = s => s) { this.text = text; this.pad = pad; this.style = style; }
+	render(width) {
+		// Split long words into rows before applying Pi's line callback.
+		const size = Math.max(1, width - 2 * this.pad);
+		const rows = [];
+		for (let line of this.text.split("\n")) {
+			while (line.length > size) {
+				rows.push(line.slice(0, size));
+				line = line.slice(size);
+			}
+			rows.push(line);
+		}
+		return rows.map(line => this.style(" ".repeat(this.pad) + line));
+	}
 }
 `
 
@@ -140,7 +156,8 @@ process.stdin.on("data", (command) => {
 	if (command.startsWith("{")) {
 		const { content, width, expanded, key } = JSON.parse(command);
 		const keyText = id => { assert.equal(id, "app.tools.expand"); return key; };
-		const component = renderer({ content }, { expanded, keyText, outputPad: 1 }, { fg: (_, s) => s });
+		const fg = (color, s) => { assert.equal(color, "dim"); return "\x1b[2m" + s + "\x1b[22m"; };
+		const component = renderer({ content }, { expanded, keyText, outputPad: 1 }, { fg });
 		return out("render", component.render(width).join("\n"));
 	}
 	if (command.trim() === "shutdown") {
@@ -424,6 +441,39 @@ func TestPiExtensionPreview(t *testing.T) {
 	} {
 		if err := json.NewEncoder(stdin).Encode(map[string]any{
 			"content": tc.content, "width": tc.width, "expanded": tc.expanded, "key": tc.key,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got := nextEvent(t, events)
+		got.Text = ansi.Strip(got.Text)
+		if got != (event{"render", tc.want}) {
+			t.Errorf("%q at %d columns, expanded=%v: got %q, want %q", tc.content, tc.width, tc.expanded, got.Text, tc.want)
+		}
+	}
+}
+
+// Check whole raw rows: stripping escapes would hide both stray resets and erase commands.
+func TestPiExtensionReportColor(t *testing.T) {
+	_, stdin, events := runExtension(t)
+	amber := func(s string) string { return "\x1b[" + style.Accent + "m" + s + "\x1b[39m" }
+	const progress = "⬢ build: 25%\r\x1b[2K100%"
+	for _, tc := range []struct {
+		content  string
+		width    int
+		expanded bool
+		want     string
+	}{
+		{"⬢ boss (parent): ok", 58, false, " " + amber("⬢ boss (parent): ok")},
+		{"⬢ build: Tests passed.\nnext", 58, false, " " + amber("⬢ build: Tests passed. …") + "\x1b[2m (ctrl+o to expand)\x1b[22m"},
+		{"⬢ a: ok!", 9, false, " " + amber("⬢ a: o…")},
+		{"⬢ a: ok!", 1, false, amber("…")},
+		{"⬢ a: ok\n1234567890", 9, true, amber(" ⬢ a: ok") + "\n" + amber(" 1234567") + "\n" + amber(" 890")},
+		{"⬢ a: \x1b[31mred\x1b[0m\ax", 58, false, " " + amber("⬢ a: red x")},
+		{progress, 58, false, " " + amber("⬢ build: 25% 100%")},
+		{progress, 58, true, amber(" ⬢ build: 25% 100%")},
+	} {
+		if err := json.NewEncoder(stdin).Encode(map[string]any{
+			"content": tc.content, "width": tc.width, "expanded": tc.expanded, "key": "ctrl+o",
 		}); err != nil {
 			t.Fatal(err)
 		}
