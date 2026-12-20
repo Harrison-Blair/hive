@@ -25,6 +25,8 @@ const (
 type Options struct {
 	// Fetch returns the current entries, as hive agent list does.
 	Fetch func(context.Context) ([]list.Entry, error)
+	// Focus switches to the pane of the selected agent.
+	Focus func(context.Context, list.Entry) error
 	// Checkout reads the current checkout for an agent's start directory: the
 	// label of the card and the top directory of the checkout.
 	Checkout func(context.Context, string) (string, string)
@@ -40,6 +42,8 @@ type fetchedMsg struct {
 	// at is the time when the agent list returned.
 	at time.Time
 }
+
+type focusMsg struct{ err error }
 
 type clockMsg time.Time
 
@@ -76,6 +80,8 @@ type Model struct {
 	fetchedAt time.Time
 	err       string
 	fetching  bool
+	focusing  bool
+	focusErr  error
 
 	now           time.Time
 	width, height int
@@ -150,6 +156,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+	case focusMsg:
+		m.focusing, m.focusErr = false, msg.err
 	case fetchedMsg:
 		m.fetching = false
 		if msg.err != nil {
@@ -161,6 +169,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.entries, m.pods, m.checkouts, m.tops = msg.entries, Pods(msg.entries), msg.checkouts, msg.tops
 		m.states = m.track(msg.entries, msg.at)
 		if _, ok := m.find(m.selected); !ok {
+			m.details = false
 			m.selected = ""
 			if order := m.order(); len(order) > 0 {
 				m.selected = order[0].Entry.Name
@@ -184,6 +193,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinning, m.frame = false, 0
 		return m, nil
 	case tea.KeyPressMsg:
+		m.focusErr = nil
 		if m.hidden && !m.details {
 			switch msg.String() {
 			case "enter", "down", "j", "up", "k", "right", "l", "left", "h":
@@ -195,6 +205,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "f":
+			if e, ok := m.focusTarget(); ok && !m.focusing {
+				m.focusing = true
+				return m, func() tea.Msg {
+					ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+					defer cancel()
+					return focusMsg{m.options.Focus(ctx, e)}
+				}
+			}
 		case "r":
 			cmds = append(cmds, m.startFetch(false))
 		case "enter":
@@ -309,7 +328,16 @@ func (m Model) area() int {
 	if m.height <= 0 {
 		return 0
 	}
-	return max(1, m.height-headerRows-footerRows(m.screenWidth()))
+	return max(1, m.height-headerRows-m.footerRows())
+}
+
+// Give the popup the legend row when its eleven fields and borders need it.
+func (m Model) footerRows() int {
+	rows := footerRows(m.screenWidth())
+	if m.details && m.height > 0 && m.height-headerRows-rows < 13 {
+		return 1
+	}
+	return rows
 }
 
 func (m Model) board() board {
@@ -357,13 +385,8 @@ func (m *Model) follow() {
 	m.scroll = max(0, min(m.scroll, len(b.lines)-area))
 }
 
-// wantSpinner reports whether a working card shows in the pod area, or the
-// details show a working agent.
+// wantSpinner includes the board behind the details popup.
 func (m Model) wantSpinner() bool {
-	if m.details {
-		e, ok := m.selectedEntry()
-		return ok && e.Status == "working"
-	}
 	area, width := m.area(), m.screenWidth()
 	for _, card := range m.board().cards {
 		if card.status != "working" || card.left+card.width <= m.xscroll || card.left >= m.xscroll+width {
@@ -395,8 +418,6 @@ func (m Model) View() tea.View {
 	lines := []string{split(m.status(), m.now.Format("15:04:05")+"    ", width)}
 	var body []string
 	switch {
-	case m.details:
-		body = m.detailLines(width)
 	case !m.loaded:
 	case len(m.pods) == 0:
 		body = []string{"   no agents"}
@@ -416,6 +437,9 @@ func (m Model) View() tea.View {
 			body = append(body, "")
 		}
 	}
+	if m.details {
+		m.overlayDetails(body, width)
+	}
 	lines = append(lines, body...)
 	lines = append(lines, m.footer(width)...)
 	for i, line := range lines {
@@ -429,6 +453,8 @@ func (m Model) View() tea.View {
 // status is the message left of the clock, or "" when all is well.
 func (m Model) status() string {
 	switch {
+	case m.focusErr != nil:
+		return style.Color(style.Error, "   ! focus failed: "+m.focusErr.Error())
 	case m.err != "" && m.loaded:
 		return style.Color(style.Error, "   ! refresh failed: "+m.err+" · showing "+m.fetchedAt.Format("15:04:05"))
 	case m.err != "":
@@ -440,23 +466,26 @@ func (m Model) status() string {
 }
 
 func (m Model) keys() string {
-	if m.details {
-		return "[details] esc close · ↑↓ move · r refresh · q quit"
-	}
-	return keyLine(m.list, !m.hidden)
+	_, focus := m.focusTarget()
+	return keyLine(m.list, m.details, !m.hidden, focus)
 }
 
-// keyLine is the key line of list mode when list is true, else of tree mode,
-// with esc hide when esc is true.
-func keyLine(list, esc bool) string {
-	hide := ""
-	if esc {
-		hide = " esc hide ·"
+func keyLine(list, details, selected, focus bool) string {
+	actions := ""
+	if focus {
+		actions = "f focus  "
 	}
+	if details {
+		return "[details] esc close  " + actions + "←↑↓→ move  r refresh  q quit"
+	}
+	if selected {
+		actions += "esc hide  "
+	}
+	mode, other := "tree", "list"
 	if list {
-		return "[list] ←↑↓→ move · enter details ·" + hide + " g tree · r refresh · q quit"
+		mode, other = other, mode
 	}
-	return "[tree] ←↑↓→ move · enter details ·" + hide + " g list · r refresh · q quit"
+	return "[" + mode + "] ←↑↓→ move  enter details  " + actions + "g " + other + "  r refresh  q quit"
 }
 
 // segment is a run of text in one style.
@@ -483,7 +512,7 @@ func footerRows(width int) int {
 	for _, s := range legend(0) {
 		legendWidth += ansi.StringWidth(s.text)
 	}
-	keysWidth := max(ansi.StringWidth(keyLine(false, true)), ansi.StringWidth(keyLine(true, true)))
+	keysWidth := ansi.StringWidth(keyLine(false, false, true, true))
 	if 3+legendWidth+3+keysWidth+4 <= width {
 		return 1
 	}
@@ -494,19 +523,23 @@ func footerRows(width int) int {
 // footer background in each cell: on one row the legend from column 3 and the
 // keys ending in column width - 5, else each on its own row from column 3.
 func (m Model) footer(width int) []string {
-	rows := footerRows(width)
+	rows := m.footerRows()
 	c := canvas.New(width, rows)
 	for y := range rows {
 		for x := range width {
 			c.Set(x, y, ' ', style.Footer)
 		}
 	}
+	keys := m.keys()
+	if rows < footerRows(width) {
+		c.Text(3, 0, keys, onFooter(style.Dim), width)
+		return c.Lines()
+	}
 	x := 3
 	for _, s := range legend(m.frame) {
 		c.Text(x, 0, s.text, onFooter(s.style), width)
 		x += ansi.StringWidth(s.text)
 	}
-	keys := m.keys()
 	if rows == 1 {
 		c.Text(width-4-ansi.StringWidth(keys), 0, keys, onFooter(style.Dim), width)
 	} else {
@@ -523,18 +556,22 @@ func onFooter(fg string) string {
 	return fg + ";" + style.Footer
 }
 
-func (m Model) selectedEntry() (list.Entry, bool) {
+func (m Model) focusTarget() (list.Entry, bool) {
+	if m.hidden {
+		return list.Entry{}, false
+	}
 	at, ok := m.find(m.selected)
 	if !ok {
 		return list.Entry{}, false
 	}
-	return m.pods[at[0]].Order(m.tops)[at[1]].Entry, true
+	e := m.pods[at[0]].Order(m.tops)[at[1]].Entry
+	return e, e.Status != "gone" && e.Pane != ""
 }
 
-func (m Model) detailLines(width int) []string {
+func (m Model) overlayDetails(body []string, width int) {
 	at, ok := m.find(m.selected)
-	if !ok {
-		return nil
+	if !ok || width < 6 || len(body) < 2 {
+		return
 	}
 	e := m.pods[at[0]].Order(m.tops)[at[1]].Entry
 	mark, markStyle := glyph(e.Status, m.frame)
@@ -561,20 +598,27 @@ func (m Model) detailLines(width int) []string {
 	}
 	w := min(width-2, 72)
 	inner := w - 4
-	head := "┏━ " + e.Name + " · esc close "
-	head += strings.Repeat("━", max(0, w-1-ansi.StringWidth(head))) + "┓"
-	lines := []string{" " + style.Color(style.Selected, head)}
-	for _, row := range rows {
+	head := "┏━ " + ansi.Truncate(e.Name+" ", inner, "…")
+	head += strings.Repeat("━", w-1-ansi.StringWidth(head)) + "┓"
+	lines := []string{style.Color(style.Selected, head)}
+	edge := style.Color(style.Selected, "┃")
+	for _, row := range rows[:min(len(rows), len(body)-2)] {
 		value := row[1]
 		if value == "" {
 			value = style.Color(style.Dim, "-")
 		}
-		text := ansi.Truncate(fmt.Sprintf("%-9s %s", row[0], value), inner, "…")
+		label := style.Color(style.Dim, fmt.Sprintf("%-9s ", row[0]))
+		text := ansi.Truncate(label+value, inner, "…")
 		pad := max(0, inner-ansi.StringWidth(text))
-		lines = append(lines, " "+style.Color(style.Selected, "┃")+" "+text+strings.Repeat(" ", pad)+" "+style.Color(style.Selected, "┃"))
+		lines = append(lines, edge+" "+text+strings.Repeat(" ", pad)+" "+edge)
 	}
-	lines = append(lines, " "+style.Color(style.Selected, "┗"+strings.Repeat("━", max(0, w-2))+"┛"))
-	return lines
+	lines = append(lines, style.Color(style.Selected, "┗"+strings.Repeat("━", w-2)+"┛"))
+	x, y := (width-w)/2, (len(body)-len(lines))/2
+	for i, line := range lines {
+		under := body[y+i]
+		left := ansi.Cut(under, 0, x)
+		body[y+i] = left + strings.Repeat(" ", x-ansi.StringWidth(left)) + line + ansi.Cut(under, x+w, width)
+	}
 }
 
 // split puts left and right at the two ends of width, and cuts left when

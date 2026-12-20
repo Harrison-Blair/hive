@@ -372,7 +372,7 @@ func TestArrowsReachEachCardInABoxAndTheBoardScrolls(t *testing.T) {
 			}
 		}
 		m = key(t, m, tea.KeyEnter)
-		if text := screen(m); !strings.Contains(text, "┏━ "+m.selected+" · esc close") {
+		if text := screen(m); !strings.Contains(text, "┏━ "+m.selected+" ━") {
 			t.Fatalf("list %v: enter shows no details of %s:\n%s", tc.list, m.selected, text)
 		}
 	}

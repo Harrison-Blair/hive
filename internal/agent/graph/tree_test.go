@@ -143,7 +143,7 @@ func TestNarrowTreeNavigationFollowsSelection(t *testing.T) {
 func TestGraphOpensInListModeAndGSwitches(t *testing.T) {
 	m := opened(t, fixture(), 140, 50)
 	text := screen(m)
-	if !strings.Contains(text, " [list] ←↑↓→ move · enter details · g tree · r refresh · q quit") {
+	if !strings.Contains(text, " [list] ←↑↓→ move  enter details  g tree  r refresh  q quit") {
 		t.Fatalf("the graph does not open in list mode:\n%s", text)
 	}
 	if !strings.Contains(text, "├─│") || strings.Contains(text, "├───") {
@@ -151,7 +151,7 @@ func TestGraphOpensInListModeAndGSwitches(t *testing.T) {
 	}
 	m = key(t, m, 'g')
 	text = screen(m)
-	if !strings.Contains(text, " [tree] ←↑↓→ move · enter details · g list · r refresh · q quit") || strings.Contains(text, "├─│") || !strings.Contains(text, "├───") {
+	if !strings.Contains(text, " [tree] ←↑↓→ move  enter details  g list  r refresh  q quit") || strings.Contains(text, "├─│") || !strings.Contains(text, "├───") {
 		t.Fatalf("g does not switch to the tree:\n%s", text)
 	}
 	m = key(t, m, 'g')
