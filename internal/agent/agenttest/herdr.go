@@ -483,7 +483,7 @@ func (h *Herdr) dispatch(method string, params map[string]any) (any, *serverErro
 			return map[string]any{"type": "worktree_opened", "workspace": h.workspaceInfo(ws), "tab": tabInfo(pane), "root_pane": paneInfo(pane), "worktree": entry, "already_open": already}, nil
 		}
 		return nil, &serverError{"worktree_not_found", "worktree path not found"}
-	case "pane.get":
+	case "pane.get", "pane.focus":
 		pane, failed := paneOf()
 		if failed != nil {
 			return nil, failed

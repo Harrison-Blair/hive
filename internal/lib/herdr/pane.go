@@ -33,11 +33,20 @@ type paneInfoWire struct {
 
 // PaneGet reads one pane.
 func PaneGet(ctx context.Context, paneID string, opts ...Option) (PaneInfo, error) {
+	return paneInfoCall(ctx, "pane.get", paneID, opts...)
+}
+
+// PaneFocus moves keyboard focus to the pane and marks its tab seen.
+func PaneFocus(ctx context.Context, paneID string, opts ...Option) (PaneInfo, error) {
+	return paneInfoCall(ctx, "pane.focus", paneID, opts...)
+}
+
+func paneInfoCall(ctx context.Context, method, paneID string, opts ...Option) (PaneInfo, error) {
 	var result struct {
 		Type *string         `json:"type"`
 		Pane json.RawMessage `json:"pane"`
 	}
-	if err := Call(ctx, "pane.get", PaneTarget{PaneID: paneID}, &result, opts...); err != nil {
+	if err := Call(ctx, method, PaneTarget{PaneID: paneID}, &result, opts...); err != nil {
 		return PaneInfo{}, err
 	}
 	if result.Type == nil || *result.Type != "pane_info" {

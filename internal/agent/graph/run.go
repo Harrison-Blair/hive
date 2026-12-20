@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/agent/list"
+	"github.com/Harrison-Blair/hive/internal/lib/herdr"
 	"github.com/Harrison-Blair/hive/internal/lib/output"
 )
 
@@ -25,7 +26,19 @@ func Run(home string, logger *slog.Logger, in io.Reader, out io.Writer) error {
 }
 
 func liveModel(home string, logger *slog.Logger) Model {
-	events := &refreshLog{Handler: agent.Logger(logger).Handler()}
+	// Focus can run during a refresh. Only the fetch uses the refresh buffer.
+	actions := agent.Logger(logger)
+	focus := func(ctx context.Context, e list.Entry) error {
+		log := actions.With("target", e.Name, "pane", e.Pane)
+		_, err := herdr.PaneFocus(ctx, e.Pane, herdr.WithLogger(log))
+		if err != nil {
+			log.Error("agent focus", "outcome", output.OutcomeFailed, "error", err)
+			return err
+		}
+		log.Debug("agent focus", "outcome", output.OutcomeOK)
+		return nil
+	}
+	events := &refreshLog{Handler: actions.Handler()}
 	logger = slog.New(events)
 	fetch := func(ctx context.Context) ([]list.Entry, error) {
 		envelope := list.Run(ctx, home, list.Options{Logger: logger})
@@ -38,7 +51,7 @@ func liveModel(home string, logger *slog.Logger) Model {
 		}
 		return entries, nil
 	}
-	model := New(Options{Fetch: fetch, Now: time.Now, Checkout: func(ctx context.Context, dir string) (string, string) {
+	model := New(Options{Fetch: fetch, Focus: focus, Now: time.Now, Checkout: func(ctx context.Context, dir string) (string, string) {
 		return checkout(ctx, dir, logger)
 	}})
 	model.log = events

@@ -255,7 +255,7 @@ func TestHeaderIsOneRowWithOnlyTheClock(t *testing.T) {
 			body string
 		}{
 			"pods":      {pods, "╭─ api "},
-			"details":   {key(t, pods, tea.KeyEnter), " ┏━ api-coordinator · esc close "},
+			"details":   {key(t, pods, tea.KeyEnter), "╭─ api "},
 			"no agents": {loaded(t, nil, width, 40), "   no agents"},
 		} {
 			lines := viewLines(tc.m)
@@ -350,10 +350,10 @@ const legendText = "⠋ working   ○ idle   × blocked   ✓ done   · unknown 
 // columns: one row with the legend at column 3 and the keys ending at column
 // 195, and each cell in the footer background.
 func TestFooterHasOneRowWhenTheLegendAndTheKeysFit(t *testing.T) {
-	keys := "[tree] ←↑↓→ move · enter details · esc hide · g list · r refresh · q quit"
+	keys := "[tree] ←↑↓→ move  enter details  f focus  esc hide  g list  r refresh  q quit"
 	m := loaded(t, fixture(), 200, 40)
 	row := string(footerCells(t, m, 1)[0])
-	want := "   " + legendText + strings.Repeat(" ", 200-3-60-73-4) + keys + "    "
+	want := "   " + legendText + strings.Repeat(" ", 200-3-60-77-4) + keys + "    "
 	if row != want {
 		t.Errorf("footer = %q\nwant     %q", row, want)
 	}
@@ -377,11 +377,11 @@ func TestFooterHasOneRowWhenTheLegendAndTheKeysFit(t *testing.T) {
 }
 
 // TestFooterHasTwoRowsWhenTheyDoNotFit checks the two-row footer at 132 and
-// 80 columns, and at 142, one column below the limit of the brief's rule
-// 3 + L + 3 + K + 4 <= W with L = 60 and K = 73.
+// 80 columns, and at 146, one column below the limit of the brief's rule
+// 3 + L + 3 + K + 4 <= W with L = 60 and K = 77.
 func TestFooterHasTwoRowsWhenTheyDoNotFit(t *testing.T) {
-	keys := "[tree] ←↑↓→ move · enter details · esc hide · g list · r refresh · q quit"
-	for _, width := range []int{142, 132, 80} {
+	keys := "[tree] ←↑↓→ move  enter details  f focus  esc hide  g list  r refresh  q quit"
+	for _, width := range []int{146, 132, 80} {
 		m := loaded(t, fixture(), width, 40)
 		rows := footerCells(t, m, 2)
 		if got := strings.TrimRight(string(rows[0]), " "); got != "   "+legendText {
@@ -395,7 +395,7 @@ func TestFooterHasTwoRowsWhenTheyDoNotFit(t *testing.T) {
 			t.Errorf("width %d: pod area = %d; want 37", width, m.area())
 		}
 	}
-	if m := loaded(t, fixture(), 143, 40); m.area() != 38 {
-		t.Errorf("width 143: pod area = %d; want 38 with a one-row footer", m.area())
+	if m := loaded(t, fixture(), 147, 40); m.area() != 38 {
+		t.Errorf("width 147: pod area = %d; want 38 with a one-row footer", m.area())
 	}
 }

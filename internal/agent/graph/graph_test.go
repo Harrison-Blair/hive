@@ -496,8 +496,8 @@ func TestSpinnerStopsWhenWorkingCardsScrollOff(t *testing.T) {
 func TestStaleFrameDoesNotSpinTwice(t *testing.T) {
 	m := loaded(t, fixture(), 140, 50)
 	stale := frameMsg{gen: m.frameGen}
-	m = key(t, m, tea.KeyEnter)
-	m = key(t, m, tea.KeyEscape)
+	m = update(t, m, fetchedMsg{entries: fixture()[:1], at: clock})
+	m = update(t, m, fetchedMsg{entries: fixture(), at: clock})
 	if !m.spinning || stale.gen == m.frameGen {
 		t.Fatalf("spinning = %v, gen = %d; want a new spinner", m.spinning, m.frameGen)
 	}
@@ -723,7 +723,8 @@ func TestShortDetailsShowTimeInState(t *testing.T) {
 		text := screen(m)
 		var labels []string
 		for _, line := range strings.Split(text, "\n") {
-			if fields := strings.Fields(strings.Trim(strings.TrimSpace(line), "┃")); strings.HasPrefix(strings.TrimSpace(line), "┃ ") && len(fields) > 0 {
+			popup := ansi.Cut(line, 4, 76)
+			if fields := strings.Fields(strings.Trim(popup, "┃")); strings.HasPrefix(popup, "┃ ") && len(fields) > 0 {
 				labels = append(labels, fields[0])
 			}
 		}
@@ -816,15 +817,15 @@ func TestWideTreeAfterOpenAndGIsAsAfterEsc(t *testing.T) {
 
 func TestHintOmitsEscHideWhileNoOutlineShows(t *testing.T) {
 	m := key(t, opened(t, fixture(), 140, 50), 'g')
-	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move · enter details · g list · r refresh · q quit") {
+	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move  enter details  g list  r refresh  q quit") {
 		t.Fatalf("tree hint while hidden:\n%s", text)
 	}
 	m = key(t, m, 'g')
-	if text := screen(m); !strings.Contains(text, " [list] ←↑↓→ move · enter details · g tree · r refresh · q quit") {
+	if text := screen(m); !strings.Contains(text, " [list] ←↑↓→ move  enter details  g tree  r refresh  q quit") {
 		t.Fatalf("list hint while hidden:\n%s", text)
 	}
 	m = key(t, m, tea.KeyDown)
-	if text := screen(m); !strings.Contains(text, " [list] ←↑↓→ move · enter details · esc hide · g tree · r refresh · q quit") {
+	if text := screen(m); !strings.Contains(text, " [list] ←↑↓→ move  enter details  f focus  esc hide  g tree  r refresh  q quit") {
 		t.Fatalf("list hint with an outline:\n%s", text)
 	}
 }
@@ -909,15 +910,15 @@ func TestHiddenOutlineDoesNotScroll(t *testing.T) {
 
 func TestGraphKeysShowEscHide(t *testing.T) {
 	m := loaded(t, fixture(), 140, 50)
-	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move · enter details · esc hide · g list · r refresh · q quit") {
+	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move  enter details  f focus  esc hide  g list  r refresh  q quit") {
 		t.Fatalf("tree key hints have no esc hide:\n%s", text)
 	}
 	m = key(t, m, 'g')
-	if text := screen(m); !strings.Contains(text, " [list] ←↑↓→ move · enter details · esc hide · g tree · r refresh · q quit") {
+	if text := screen(m); !strings.Contains(text, " [list] ←↑↓→ move  enter details  f focus  esc hide  g tree  r refresh  q quit") {
 		t.Fatalf("list key hints have no esc hide:\n%s", text)
 	}
 	m = key(t, m, 'g')
-	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move · enter details · esc hide · g list · r refresh · q quit") || strings.Contains(text, "├─│") || !strings.Contains(text, "├───") {
+	if text := screen(m); !strings.Contains(text, " [tree] ←↑↓→ move  enter details  f focus  esc hide  g list  r refresh  q quit") || strings.Contains(text, "├─│") || !strings.Contains(text, "├───") {
 		t.Fatalf("g does not switch from the list to the tree while the outline shows:\n%s", text)
 	}
 }
@@ -947,7 +948,7 @@ func TestProjectCoordinatorKeepsItsFullNameOutsideTheCard(t *testing.T) {
 	if !strings.Contains(text, "api ") || !strings.Contains(text, "┃ ○ coordinator") {
 		t.Errorf("the pod title or the short card name is missing:\n%s", text)
 	}
-	if head := screen(key(t, m, tea.KeyEnter)); !strings.Contains(head, "┏━ api-coordinator · esc close") {
+	if head := screen(key(t, m, tea.KeyEnter)); !strings.Contains(head, "┏━ api-coordinator ━") {
 		t.Errorf("the details header has no full name:\n%s", head)
 	}
 }
