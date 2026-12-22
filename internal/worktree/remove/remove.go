@@ -4,6 +4,7 @@ package remove
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os/exec"
@@ -92,9 +93,10 @@ func run(ctx context.Context, home string, options Options, logger *slog.Logger)
 		}
 	}
 
-	// The workspaces close first. A failure after a close keeps the
-	// checkout, so a second remove finds it and finishes. A checkout removed
-	// first would leave a workspace that hive can no longer find.
+	// The workspaces close first. A failure after a close and before git
+	// deletes a file keeps the checkout, so a second remove finds it and
+	// finishes. A checkout removed first would leave a workspace that hive
+	// can no longer find.
 	effects := []output.Effect{}
 	for _, workspace := range workspaces {
 		if err := herdr.WorkspaceClose(ctx, workspace, false, herdr.WithLogger(logger)); err != nil {
@@ -116,7 +118,18 @@ func run(ctx context.Context, home string, options Options, logger *slog.Logger)
 	out, err := exec.CommandContext(ctx, "git", "-C", options.Dir, "worktree", "remove", "--", checkout.Path).CombinedOutput()
 	logger.Debug("git", "component", "git", "args", []string{"worktree", "remove", checkout.Path}, "cwd", options.Dir)
 	if err != nil {
-		envelope := output.Failed("remove", fmt.Sprintf("git worktree remove %s: %s: %s", checkout.Path, err, strings.TrimSpace(string(out)))+notRemoved(effects))
+		message := fmt.Sprintf("git worktree remove %s: %s: %s", checkout.Path, err, strings.TrimSpace(string(out)))
+		// Git refuses with status 128 before it deletes a file. Any other
+		// status can come from a delete that stopped part way.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() != 128 {
+			message += fmt.Sprintf("; files of the checkout can be gone: check what is left at %s before you delete it, and run hive worktree remove %s again when nothing is at that path", checkout.Path, checkout.Branch)
+			if len(workspaces) > 0 {
+				message += "; closed workspaces " + strings.Join(workspaces, ", ")
+			}
+			return output.Envelope{Outcome: output.OutcomePartial, Phase: "remove", Effects: effects, Error: message, Result: checkout}
+		}
+		envelope := output.Failed("remove", message+notRemoved(effects))
 		envelope.Effects = effects
 		return envelope
 	}
