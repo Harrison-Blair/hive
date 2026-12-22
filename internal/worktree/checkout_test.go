@@ -36,7 +36,7 @@ func ensure(t *testing.T, home, dir, branch, base string) (Checkout, error) {
 // than main, and returns its path and that commit.
 func linked(t *testing.T, repo string) (string, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "side")
+	path := filepath.Join(agenttest.Home(t), "side")
 	git(t, "-C", repo, "worktree", "add", "-q", "-b", "side", path)
 	git(t, "-C", path, "commit", "-q", "--allow-empty", "-m", "side")
 	return path, git(t, "-C", path, "rev-parse", "HEAD")
@@ -210,7 +210,7 @@ func TestEnsureDoesNotOwnACheckoutAtAnotherPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	git(t, "-C", repo, "worktree", "remove", first.Path)
-	other := filepath.Join(t.TempDir(), "feat")
+	other := filepath.Join(agenttest.Home(t), "feat")
 	git(t, "-C", repo, "worktree", "add", "-q", other, "feat")
 	checkout, err := ensure(t, home, repo, "feat", "")
 	if err != nil {

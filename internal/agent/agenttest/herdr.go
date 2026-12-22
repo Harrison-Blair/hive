@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Harrison-Blair/hive/internal/lib/ipc/ipctest"
 )
 
 // Request is one request that the fake received.
@@ -56,6 +58,11 @@ type Pane struct {
 	Session string
 	// PID is the process ID that pane.process_info gives for the agent.
 	PID int
+	// ShellPID is the process ID of the shell, or 0 for PID - 1.
+	ShellPID int
+	// NoArgv makes pane.process_info give no arguments, as herdr does for a
+	// process that it cannot read.
+	NoArgv bool
 	// Output is the terminal text that pane.read gives. A read gives its
 	// last lines.
 	Output string
@@ -103,16 +110,18 @@ type Herdr struct {
 	PromptSession string
 }
 
-// NewHerdr starts a fake herdr server and sets HERDR_SOCKET_PATH.
+// NewHerdr starts a fake herdr server and sets HERDR_SOCKET_PATH. It also sets
+// a new directory for ListenClaude and ListenPi.
 func NewHerdr(t testing.TB) *Herdr {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "herdr.sock")
-	listener, err := net.Listen("unix", path)
+	listener, err := ipctest.ListenHerdr(path)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
 	fake := &Herdr{t: t, listener: listener, path: path, failures: map[string][]failure{}, before: map[string]func(){}, after: map[string]func(){}, StartStatus: "idle", WaitStatus: "idle"}
 	t.Setenv("HERDR_SOCKET_PATH", path)
+	setInboxes(t)
 	go fake.serve()
 	t.Cleanup(func() { _ = listener.Close() })
 	return fake
@@ -463,7 +472,7 @@ func (h *Herdr) dispatch(method string, params map[string]any) (any, *serverErro
 			return nil, &serverError{"linked_worktree_source", "start from repo parent workspace"}
 		}
 		for _, entry := range entries {
-			if entry["path"] != text("path") {
+			if canonical(stringField(entry, "path")) != canonical(text("path")) {
 				continue
 			}
 			ws := h.workspace(stringField(entry, "open_workspace_id"))
@@ -510,12 +519,20 @@ func (h *Herdr) dispatch(method string, params map[string]any) (any, *serverErro
 		if name == "" {
 			name = pane.Kind
 		}
+		name = processName(name)
 		if name != "" {
-			argv := append([]string{name}, pane.Args...)
-			processes = append(processes, map[string]any{"pid": pane.PID, "name": name, "argv": argv})
+			process := map[string]any{"pid": pane.PID, "name": name}
+			if !pane.NoArgv {
+				process["argv"] = append([]string{name}, pane.Args...)
+			}
+			processes = append(processes, process)
+		}
+		shell := pane.ShellPID
+		if shell == 0 {
+			shell = pane.PID - 1
 		}
 		return map[string]any{"type": "pane_process_info", "process_info": map[string]any{
-			"pane_id": pane.ID, "shell_pid": pane.PID - 1, "foreground_process_group_id": pane.PID, "foreground_processes": processes,
+			"pane_id": pane.ID, "shell_pid": shell, "foreground_process_group_id": pane.PID, "foreground_processes": processes,
 		}}, nil
 	case "pane.read":
 		pane, failed := paneOf()
@@ -719,7 +736,9 @@ func (h *Herdr) listWorktrees(cwd string) (map[string]any, []map[string]any, *se
 	if err != nil {
 		return nil, nil, &serverError{"not_git_worktree", cwd + " is not inside a git work tree"}
 	}
-	checkout := strings.TrimSpace(string(out))
+	// herdr finds a root by itself, with the separators of the system. The
+	// entries keep the path that git prints.
+	checkout := filepath.FromSlash(strings.TrimSpace(string(out)))
 	out, err = exec.Command("git", "-C", cwd, "worktree", "list", "--porcelain").Output()
 	if err != nil {
 		return nil, nil, &serverError{"worktree_list_failed", err.Error()}
@@ -736,21 +755,30 @@ func (h *Herdr) listWorktrees(cwd string) (map[string]any, []map[string]any, *se
 			}
 		}
 		for _, ws := range h.workspaces {
-			if ws.Checkout == entry["path"] {
+			if canonical(ws.Checkout) == canonical(stringField(entry, "path")) {
 				entry["open_workspace_id"] = ws.ID
 				break
 			}
 		}
 		entries = append(entries, entry)
 	}
-	root := stringField(entries[0], "path")
+	root := filepath.FromSlash(stringField(entries[0], "path"))
 	source := map[string]any{"repo_key": root + "/.git", "repo_name": filepath.Base(root), "repo_root": root, "source_checkout_path": checkout}
 	for _, entry := range entries {
-		if entry["path"] == checkout && entry["open_workspace_id"] != nil {
+		if filepath.FromSlash(stringField(entry, "path")) == checkout && entry["open_workspace_id"] != nil {
 			source["source_workspace_id"] = entry["open_workspace_id"]
 		}
 	}
 	return source, entries, nil
+}
+
+// canonical returns the form of path that herdr compares: with each symlink
+// resolved, and on Windows with backslashes and long names.
+func canonical(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return filepath.Clean(path)
 }
 
 func stringField(fields map[string]any, key string) string {

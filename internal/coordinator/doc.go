@@ -1,6 +1,6 @@
 // Package coordinator runs bare hive: it updates the harness CLIs, picks the
-// harness and the model, writes the coordinator record, and replaces the
-// process with the harness.
+// harness and the model, writes the coordinator record, and runs the
+// harness in place of the process.
 //
 // The updates end before the picker opens. Each CLI on PATH gets one line above
 // the picker: "✓ NAME", or "✗ NAME: update failed (CAUSE)" with the last lines
@@ -41,5 +41,6 @@
 // name.go resolves the coordinator name from the start directory and guards
 // the record of that name.
 // launch.go saves the coordinator record, labels its tab, and starts the harness
-// in this pane.
+// in this pane. exec_unix.go replaces the process; exec_windows.go runs the
+// harness as a child and returns its exit status.
 package coordinator

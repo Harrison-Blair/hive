@@ -2,11 +2,13 @@ package coordinator
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 )
 
 type execCall struct {
@@ -75,7 +78,7 @@ func TestRunWritesRecordAndExecsHarness(t *testing.T) {
 			}
 			wantArgs := slices.Clone(tc.wantArgs)
 			for i, arg := range wantArgs {
-				wantArgs[i] = strings.ReplaceAll(arg, "<home>", home)
+				wantArgs[i] = strings.ReplaceAll(arg, "<home>/extensions/hive-inbox.ts", filepath.Join(home, "extensions", "hive-inbox.ts"))
 			}
 			if len(calls) != 1 || calls[0].dir != dir || calls[0].binary != tc.wantBinary || !slices.Equal(calls[0].args, wantArgs) {
 				t.Fatalf("exec calls = %+v; want one %s %v in %s", calls, tc.wantBinary, wantArgs, dir)
@@ -282,10 +285,14 @@ func TestRunExecsTheHarnessWithTheGuide(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--model", "gpt-x", "-c", "check_for_update_on_startup=false", "-c", `developer_instructions="say \"hi\"\nnow"`}
+	size := 40
+	if runtime.GOOS == "windows" {
+		want[len(want)-1], size = `developer_instructions=say 'hi'\nnow`, 36
+	}
 	if len(calls) != 1 || !slices.Equal(calls[0].args, want) {
 		t.Fatalf("exec calls = %+v; want args %q", calls, want)
 	}
-	if !strings.Contains(logs.String(), `"<guide 40 bytes>"`) || strings.Contains(logs.String(), "say ") {
+	if !strings.Contains(logs.String(), fmt.Sprintf(`"<guide %d bytes>"`, size)) || strings.Contains(logs.String(), "say ") {
 		t.Fatalf("logs = %s; want the guide placeholder and no guide text", logs.String())
 	}
 }
@@ -607,7 +614,7 @@ func fakeClaudeCLI(t *testing.T) {
 		"case \"$line\" in *'\"subtype\":\"initialize\"'*) ;; *) exit 3 ;; esac\n" +
 		"printf '%s\\n' '" + reply + "'\n" +
 		"while IFS= read -r line; do :; done\n"
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+	if err := ostest.Script(dir, "claude", script); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

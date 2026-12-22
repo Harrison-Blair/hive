@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 )
 
 // Each call runs one fetch from the live model and returns just its logs.
@@ -61,6 +63,16 @@ func wantLog(t *testing.T, got string, parts ...string) {
 			t.Fatalf("missing %q in logs:\n%s", part, got)
 		}
 	}
+}
+
+// inJSON returns path as a JSON log line shows it.
+func inJSON(t *testing.T, path string) string {
+	t.Helper()
+	data, err := json.Marshal(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func TestGraphLogsRefreshes(t *testing.T) {
@@ -188,10 +200,10 @@ func TestGraphLogsGitFailures(t *testing.T) {
 	// A Git wrapper can fail without emitting a diagnostic. Exit 1
 	// belongs to the detached case only for symbolic-ref.
 	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+	if err := ostest.Script(bin, "git", "#!/bin/sh\nexit 1\n"); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("PATH", bin)
 	wantLog(t, refresh(tick), "rev-parse", "ERROR", `"error":"exit status 1"`)
 }
 
@@ -391,15 +403,16 @@ func TestGraphLogsIndependentGitRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	wantLog(t, refresh(nil), "WARN", first, second)
+	firstLogged, secondLogged := inJSON(t, first), inJSON(t, second)
+	wantLog(t, refresh(nil), "WARN", firstLogged, secondLogged)
 	if err := exec.Command("git", "-C", first, "config", "--unset", "core.fsync").Run(); err != nil {
 		t.Fatal(err)
 	}
 	tick := clockMsg(clock)
-	wantLog(t, refresh(tick), "agent list", "WARN", first, second, `"recovered":true`)
+	wantLog(t, refresh(tick), "agent list", "WARN", firstLogged, secondLogged, `"recovered":true`)
 	got := refresh(tick)
-	wantLog(t, got, "WARN", second)
-	if strings.Contains(got, first) || strings.Contains(got, "graph refresh") {
+	wantLog(t, got, "WARN", secondLogged)
+	if strings.Contains(got, firstLogged) || strings.Contains(got, "graph refresh") {
 		t.Fatalf("repeated Git recovery:\n%s", got)
 	}
 }
@@ -564,7 +577,7 @@ if [ "$3" = rev-parse ] && [ "$4" = --short ]; then
 fi
 exec "$TEST_GIT" "$@"
 `
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(wrapper), 0o700); err != nil {
+	if err := ostest.Script(bin, "git", wrapper); err != nil {
 		t.Fatal(err)
 	}
 	path := os.Getenv("PATH")

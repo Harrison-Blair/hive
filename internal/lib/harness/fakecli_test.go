@@ -14,10 +14,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 )
 
 // TestMain runs the test binary as a fake CLI when HIVE_FAKE_CLI names a
-// scenario. A fake CLI script on PATH execs the test binary, so each fake can
+// scenario. A fake CLI on PATH runs the test binary, so each fake can
 // read and check the requests of hive in Go.
 func TestMain(m *testing.M) {
 	if name := os.Getenv("HIVE_FAKE_CLI"); name != "" {
@@ -107,19 +109,14 @@ func init() {
 	}
 }
 
-// installFake puts a script named binary in a new directory, sets PATH to
-// that directory alone, and makes the script run scenario. It returns the
+// installFake puts a program named binary in a new directory, sets PATH to
+// that directory alone, and makes the program run scenario. It returns the
 // directory of the notes of the fake.
 func installFake(t *testing.T, binary, scenario string) string {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	bin := t.TempDir()
 	notes := t.TempDir()
-	script := "#!/bin/sh\nexec '" + self + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, binary), []byte(script), 0o755); err != nil {
+	if err := ostest.Self(bin, binary); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
@@ -144,7 +141,7 @@ func readNote(t *testing.T, notes, name string) string {
 }
 
 // waitGone fails the test when the process of the note pid is still running
-// after 2 s. A zombie counts as gone: it runs no code and holds no pipe.
+// after 2 s.
 func waitGone(t *testing.T, notes, name string) {
 	t.Helper()
 	pid := readNote(t, notes, name)
@@ -152,17 +149,7 @@ func waitGone(t *testing.T, notes, name string) {
 		t.Fatalf("the fake wrote no %s note", name)
 	}
 	deadline := time.Now().Add(2 * time.Second)
-	for {
-		stat, err := os.ReadFile("/proc/" + pid + "/stat")
-		if os.IsNotExist(err) {
-			return
-		}
-		if err == nil {
-			// The state follows the ") " that ends the command name.
-			if i := bytes.LastIndex(stat, []byte(") ")); i >= 0 && len(stat) > i+2 && stat[i+2] == 'Z' {
-				return
-			}
-		}
+	for processRuns(pid) {
 		if time.Now().After(deadline) {
 			t.Fatalf("process %s (%s) still runs", pid, name)
 		}

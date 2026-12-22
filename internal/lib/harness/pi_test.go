@@ -226,16 +226,16 @@ func init() {
 
 // C6 for pi: pi never ends.
 func TestPiModelsStopsAtTheLimit(t *testing.T) {
-	shorten(t, &modelsTimeout, 200*time.Millisecond)
+	shorten(t, &modelsTimeout, fakeLimit)
 	notes := installFake(t, "pi", "pi-silent")
 	started := time.Now()
 	_, err := piModels(t, nil)
 	elapsed := time.Since(started)
-	if err == nil || err.Error() != "pi: no model list within 200ms" {
-		t.Fatalf("err = %v; want pi: no model list within 200ms", err)
+	if err == nil || err.Error() != "pi: no model list within "+fakeLimit.String() {
+		t.Fatalf("err = %v; want pi: no model list within "+fakeLimit.String(), err)
 	}
-	if elapsed > 900*time.Millisecond {
-		t.Fatalf("elapsed = %s; want at most 900ms", elapsed)
+	if elapsed > fakeLimit+700*time.Millisecond {
+		t.Fatalf("elapsed = %s; want at most 700ms more than %s", elapsed, fakeLimit)
 	}
 	waitGone(t, notes, "pid")
 }
@@ -263,7 +263,8 @@ func init() {
 // and its child holds the output past the limit. The exit status stays the
 // cause.
 func TestPiModelsKeepsTheExitStatusWhenTheOutputPassesTheLimit(t *testing.T) {
-	shorten(t, &modelsTimeout, 200*time.Millisecond)
+	shorten(t, &modelsTimeout, fakeLimit)
+	shorten(t, &exitWait, fakeLimit+800*time.Millisecond)
 	notes := installFake(t, "pi", "pi-fail-child")
 	t.Cleanup(func() { killNote(t, notes, "child") })
 	_, err := piModels(t, nil)
@@ -274,18 +275,18 @@ func TestPiModelsKeepsTheExitStatusWhenTheOutputPassesTheLimit(t *testing.T) {
 
 // C26 for pi: a child of pi holds the output at the limit.
 func TestPiModelsEndsAtTheLimitWhenAChildHoldsTheOutput(t *testing.T) {
-	shorten(t, &modelsTimeout, 200*time.Millisecond)
+	shorten(t, &modelsTimeout, fakeLimit)
 	shorten(t, &exitWait, 300*time.Millisecond)
 	notes := installFake(t, "pi", "pi-silent-child")
 	t.Cleanup(func() { killNote(t, notes, "child") })
 	started := time.Now()
 	_, err := piModels(t, nil)
 	elapsed := time.Since(started)
-	if err == nil || err.Error() != "pi: no model list within 200ms" {
-		t.Fatalf("err = %v; want pi: no model list within 200ms", err)
+	if err == nil || err.Error() != "pi: no model list within "+fakeLimit.String() {
+		t.Fatalf("err = %v; want pi: no model list within "+fakeLimit.String(), err)
 	}
-	if elapsed > 1200*time.Millisecond {
-		t.Fatalf("elapsed = %s; want at most 1.2s", elapsed)
+	if elapsed > fakeLimit+time.Second {
+		t.Fatalf("elapsed = %s; want at most 1s more than %s", elapsed, fakeLimit)
 	}
 	waitGone(t, notes, "pid")
 }

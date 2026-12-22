@@ -41,12 +41,21 @@ func NewRootCmd() *cobra.Command {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "hive: %s\n", err)
 				return &common.StatusError{Status: 1}
 			}
-			return coordinator.Main(resolved, cwd, common.StartupGuide(cmd.Root()), cmd.InOrStdin(), cmd.OutOrStdout())
+			return harnessStatus(coordinator.Main(resolved, cwd, common.StartupGuide(cmd.Root()), cmd.InOrStdin(), cmd.OutOrStdout()))
 		},
 	}
 	root.PersistentFlags().Bool("json", false, "write JSON output")
 	root.AddCommand(version.New(), logs.New(), agent.New(), worktree.New(), guide.New())
 	return root
+}
+
+// harnessStatus gives hive the exit status of a harness that ran and failed.
+func harnessStatus(err error) error {
+	var exit *coordinator.ExitError
+	if errors.As(err, &exit) {
+		return &common.StatusError{Status: exit.Status}
+	}
+	return err
 }
 
 // Execute runs hive with the process arguments and standard streams.

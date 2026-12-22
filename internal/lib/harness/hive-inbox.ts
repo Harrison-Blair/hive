@@ -1,5 +1,8 @@
 // hive-inbox: the native message path of hive agent send for pi. hive writes
 // one JSON line {"text": "⬢ SENDER: TEXT"} to $XDG_RUNTIME_DIR/hive-pi/<pid>.sock.
+// On Windows it writes to a named pipe of the herdr pane, because herdr can
+// report the PID of a launcher of pi there.
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
@@ -13,7 +16,10 @@ const amber = (text: string) => `\x1b[38;2;245;185;66m${text}\x1b[39m`; // style
 
 export default function (pi: ExtensionAPI) {
 	const dir = path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), "hive-pi");
-	const socket = path.join(dir, `${process.pid}.sock`);
+	const onWindows = process.platform === "win32";
+	// piPipe of hive makes the same name.
+	const pane = createHash("sha256").update(`${process.env.HERDR_SOCKET_PATH}\0${process.env.HERDR_PANE_ID}`).digest("hex");
+	const socket = onWindows ? `\\\\.\\pipe\\hive-pi-${pane.slice(0, 32)}` : path.join(dir, `${process.pid}.sock`);
 	let ctx: ExtensionContext | undefined;
 	let server: net.Server | undefined;
 
@@ -104,8 +110,10 @@ export default function (pi: ExtensionAPI) {
 		ctx = context;
 		active = true;
 		if (server) return;
-		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-		fs.rmSync(socket, { force: true });
+		if (!onWindows) {
+			fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+			fs.rmSync(socket, { force: true });
+		}
 		server = net.createServer((conn) => {
 			let data = "";
 			conn.setEncoding("utf8"); // keeps a character split across chunks
@@ -118,6 +126,13 @@ export default function (pi: ExtensionAPI) {
 				pump();
 			});
 		});
+		if (onWindows) {
+			// The pipe of an earlier session in the pane can close late.
+			const listening = server;
+			listening.on("error", () => {
+				setTimeout(() => server === listening && listening.listen(socket), 250).unref();
+			});
+		}
 		server.listen(socket);
 	});
 	// A session ends all of its work: its queue, its timer, and its socket.
@@ -128,6 +143,6 @@ export default function (pi: ExtensionAPI) {
 		timer = undefined;
 		server?.close();
 		server = undefined;
-		fs.rmSync(socket, { force: true });
+		if (!onWindows) fs.rmSync(socket, { force: true });
 	});
 }

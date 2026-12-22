@@ -3,11 +3,15 @@ package home
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
+
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 )
 
 func TestResolveUsesEnvHome(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	ostest.SetUserHome(t, t.TempDir())
 	envHome := filepath.Join(t.TempDir(), "env")
 
 	got, err := Resolve(envHome, t.TempDir())
@@ -18,7 +22,7 @@ func TestResolveUsesEnvHome(t *testing.T) {
 
 func TestResolveEmptyEnvUsesDotHiveInUserHome(t *testing.T) {
 	userHome := t.TempDir()
-	t.Setenv("HOME", userHome)
+	ostest.SetUserHome(t, userHome)
 
 	got, err := Resolve("", t.TempDir())
 	if want := filepath.Join(userHome, ".hive"); err != nil || got != want {
@@ -31,7 +35,7 @@ func TestResolveEmptyEnvUsesDotHiveInUserHome(t *testing.T) {
 
 func TestResolveIgnoresMarkerAboveWorkingDirectory(t *testing.T) {
 	userHome := t.TempDir()
-	t.Setenv("HOME", userHome)
+	ostest.SetUserHome(t, userHome)
 	marked := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(marked, ".hive"), 0o755); err != nil {
 		t.Fatal(err)
@@ -57,7 +61,12 @@ func TestResolveRelativeEnvHomeAgainstWorkingDirectory(t *testing.T) {
 func TestResolveDoesNotTrimEnvHomeValue(t *testing.T) {
 	cwd := t.TempDir()
 	got, err := Resolve(" env home ", cwd)
-	if want := filepath.Join(cwd, " env home "); err != nil || got != want {
+	want := filepath.Join(cwd, " env home ")
+	if runtime.GOOS == "windows" {
+		// Windows has no file name that ends in a space.
+		want = strings.TrimRight(want, " ")
+	}
+	if err != nil || got != want {
 		t.Fatalf("Resolve() = %q, %v; want %q", got, err, want)
 	}
 }
@@ -83,7 +92,7 @@ func TestResolveReturnsPathWithoutSymlinks(t *testing.T) {
 }
 
 func TestResolveFailsWithoutUserHome(t *testing.T) {
-	t.Setenv("HOME", "")
+	ostest.SetUserHome(t, "")
 
 	got, err := Resolve("", t.TempDir())
 	if got != "" || err == nil {

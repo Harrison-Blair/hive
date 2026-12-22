@@ -4,16 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
-	"net"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/Harrison-Blair/hive/internal/lib/herdr"
+	"github.com/Harrison-Blair/hive/internal/lib/ipc"
 )
 
 // writeTimeout bounds the write of one message line to a socket.
@@ -26,13 +22,16 @@ const claudeInbound = `{"crossSessionInbound":"accept"}`
 
 // Running reports whether pane has a process of profile among its foreground
 // processes. It does not use the agent status of herdr, which can be unknown
-// for a live harness.
+// for a live harness. It fails when the process data is unclear.
 func Running(ctx context.Context, profile Profile, paneID string, logger *slog.Logger) (bool, error) {
 	info, err := herdr.PaneProcessInfo(ctx, paneID, herdr.WithLogger(logger))
 	if err != nil {
 		return false, err
 	}
-	return len(processesOf(profile, info)) > 0, nil
+	if len(processesOf(profile, info)) > 0 {
+		return true, nil
+	}
+	return false, checkClear(profile, info)
 }
 
 // harnessProcess returns the process of profile in the foreground group of
@@ -55,12 +54,12 @@ func harnessProcess(ctx context.Context, profile Profile, paneID string, logger 
 	return found[0], nil
 }
 
-// processesOf returns each foreground process of info whose name is a
-// process name of profile.
+// processesOf returns each foreground process of info that runs profile: its
+// name is a process name of profile, or it is a Windows process that does.
 func processesOf(profile Profile, info herdr.ProcessInfo) []herdr.Process {
 	var found []herdr.Process
 	for _, process := range info.ForegroundProcesses {
-		if slices.Contains(profile.ProcessNames(), process.Name) {
+		if slices.Contains(profile.ProcessNames(), process.Name) || onWindows && windowsProcess(profile, process) {
 			found = append(found, process)
 		}
 	}
@@ -77,30 +76,12 @@ func hasArgPair(argv []string, name, value string) bool {
 	return false
 }
 
-// socketPath returns the socket <pid>.sock of the process pid in
-// $XDG_RUNTIME_DIR/sub, or else in the directory fallback.
-func socketPath(sub string, pid int, fallback string) (string, error) {
-	name := strconv.Itoa(pid) + ".sock"
-	var paths []string
-	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
-		paths = append(paths, filepath.Join(dir, sub, name))
-	}
-	paths = append(paths, filepath.Join(fallback, name))
-	for _, path := range paths {
-		if info, err := os.Stat(path); err == nil && info.Mode().Type() == fs.ModeSocket {
-			return path, nil
-		}
-	}
-	return "", fmt.Errorf("no message socket at %s", paths[0])
-}
-
-// writeLine connects to the Unix socket path, writes line and a newline, and
-// closes the connection.
+// writeLine connects to the socket or the pipe at path, writes line and a
+// newline, and closes the connection.
 func writeLine(ctx context.Context, path string, line []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "unix", path)
+	conn, err := ipc.Dial(ctx, path)
 	if err != nil {
 		return err
 	}

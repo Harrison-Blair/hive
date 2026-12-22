@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -100,9 +101,7 @@ func TestStaticLogPathRejectsNonRegularDailyPaths(t *testing.T) {
 		{
 			name: "fifo",
 			makePath: func(t *testing.T, path string) {
-				if err := syscall.Mkfifo(path, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				makeFIFO(t, path)
 			},
 		},
 		{
@@ -160,7 +159,12 @@ func TestStaticLogPathRejectsNonRegularDailyPaths(t *testing.T) {
 }
 
 func TestStaticLogPathRejectsDailySocket(t *testing.T) {
-	home := t.TempDir()
+	// t.TempDir can be too long for the path of a socket.
+	home, err := os.MkdirTemp("", "hive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	logs := filepath.Join(home, "logs")
 	if err := os.MkdirAll(logs, 0o755); err != nil {
 		t.Fatal(err)
@@ -190,9 +194,7 @@ func TestStaticLogPathRejectsDailyFIFOWithoutBlocking(t *testing.T) {
 		t.Fatal(err)
 	}
 	fifo := filepath.Join(logs, "2026-01-02.jsonl")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	makeFIFO(t, fifo)
 	clock := guardClock(2026, time.January, 2)
 	writer, err := NewWriter(home, "cli", clock)
 	if err == nil {
@@ -220,9 +222,7 @@ func TestStaticLogPathRejectsRotationToFIFOWithoutBlocking(t *testing.T) {
 	}
 	logs := filepath.Join(home, "logs")
 	fifo := filepath.Join(logs, "2026-01-03.jsonl")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	makeFIFO(t, fifo)
 	current = time.Date(2026, time.January, 3, 12, 0, 0, 0, time.Local)
 	done := make(chan error, 1)
 	go func() {
@@ -238,7 +238,7 @@ func TestStaticLogPathRejectsRotationToFIFOWithoutBlocking(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		// A cooperating reader releases only this owned FIFO. No process gets a signal.
-		fd, openErr := syscall.Open(fifo, syscall.O_RDONLY|syscall.O_NONBLOCK, 0)
+		reader, openErr := os.OpenFile(fifo, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		if openErr != nil {
 			t.Fatalf("old Handle blocked on FIFO and the owned reader failed: %v", openErr)
 		}
@@ -250,7 +250,7 @@ func TestStaticLogPathRejectsRotationToFIFOWithoutBlocking(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("old Handle did not settle after the owned reader attached")
 		}
-		_ = syscall.Close(fd)
+		_ = reader.Close()
 		t.Fatal("Handle blocked more than 2 seconds on a static FIFO rotation path")
 	}
 	if err := os.Remove(fifo); err != nil {
@@ -335,6 +335,9 @@ func TestStaticLogPathRejectsRotationToDailyLinkAndRetries(t *testing.T) {
 }
 
 func TestStaticLogPathRejectsLinkedLogsDirectoryOnRotation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not rename a directory with an open file, so no link can take its place")
+	}
 	home := t.TempDir()
 	current := time.Date(2026, time.January, 2, 12, 0, 0, 0, time.Local)
 	clock := func() time.Time { return current }
@@ -405,12 +408,12 @@ func TestStaticLogPathAllowsValidCreationAppendAndWholeHomeAlias(t *testing.T) {
 		t.Fatalf("first daily file = %q", first)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o644 {
-		t.Fatalf("daily file mode = %v, %v; want 0644", info, err)
+	if err != nil || info.Mode().Perm() != fileMode {
+		t.Fatalf("daily file mode = %v, %v; want %#o", info, err, fileMode)
 	}
 	logsInfo, err := os.Stat(filepath.Join(realHome, "logs"))
-	if err != nil || logsInfo.Mode().Perm() != 0o755 {
-		t.Fatalf("logs directory mode = %v, %v; want 0755", logsInfo, err)
+	if err != nil || logsInfo.Mode().Perm() != dirMode {
+		t.Fatalf("logs directory mode = %v, %v; want %#o", logsInfo, err, dirMode)
 	}
 	writer, err = NewWriter(alias, "cli", dayOne)
 	if err != nil {

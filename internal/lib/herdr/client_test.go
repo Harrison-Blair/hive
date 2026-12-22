@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Harrison-Blair/hive/internal/lib/ipc/ipctest"
 	hivelog "github.com/Harrison-Blair/hive/internal/lib/log"
 )
 
@@ -43,7 +44,7 @@ func startServer(t *testing.T, respond func(testRequest) ([]byte, time.Duration,
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "herdr.sock")
-	ln, err := net.Listen("unix", path)
+	ln, err := ipctest.ListenHerdr(path)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
@@ -340,8 +341,8 @@ func TestCallSocketPathTypes(t *testing.T) {
 		}
 		t.Setenv("HERDR_SOCKET_PATH", path)
 		err := Call(context.Background(), "workspace.list", map[string]any{}, &struct{}{})
-		if err == nil || !strings.Contains(err.Error(), "not a socket") {
-			t.Fatalf("Call() error = %v, want not a socket", err)
+		if err == nil || !strings.Contains(err.Error(), "not a ") {
+			t.Fatalf("Call() error = %v, want the wrong file type", err)
 		}
 	})
 	t.Run("control character", func(t *testing.T) {

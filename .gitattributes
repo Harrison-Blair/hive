@@ -1,0 +1,2 @@
+# The guide, the pi extension, and the test fixtures need LF on Windows too.
+* text=auto eol=lf

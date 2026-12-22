@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 )
 
 func dailyLogPath(home string) string {
@@ -59,10 +61,7 @@ func TestLogsJSONReadErrorsUsePlainDiagnostics(t *testing.T) {
 				if err := os.WriteFile(path, []byte("{\"msg\":\"unreadable\"}\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.Chmod(path, 0); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+				ostest.DenyRead(t, path)
 			},
 		},
 	}

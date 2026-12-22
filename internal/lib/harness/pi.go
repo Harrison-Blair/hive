@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -16,7 +19,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Harrison-Blair/hive/internal/guide"
 	"github.com/Harrison-Blair/hive/internal/lib/store"
 )
 
@@ -55,7 +57,7 @@ func (piProfile) GuideArgs(text string) []string {
 	if text == "" {
 		return nil
 	}
-	return []string{"--append-system-prompt", guide.OneLine(text)}
+	return []string{"--append-system-prompt", startText(text)}
 }
 
 // Trust gives the trust method of Pi 1.3.0. Pi shows the project trust dialog
@@ -66,9 +68,10 @@ func (piProfile) Trust() Trust {
 }
 
 // inboxExtension is the Pi extension of the native message path. It listens
-// on $XDG_RUNTIME_DIR/hive-pi/<pid>.sock. Each report is a custom message
-// with an expandable preview, outside the editable prompt queue. It starts a
-// run when Pi is idle or joins the current run after the tool calls.
+// on $XDG_RUNTIME_DIR/hive-pi/<pid>.sock, or on the pipe of piPipe on
+// Windows. Each report is a custom message with an expandable preview, outside
+// the editable prompt queue. It starts a run when Pi is idle or joins the
+// current run after the tool calls.
 //
 //go:embed hive-inbox.ts
 var inboxExtension []byte
@@ -92,12 +95,8 @@ func (piProfile) InboxArgs(home string) ([]string, error) {
 
 // Deliver writes text as one JSON line {"text": TEXT} to the socket of the
 // hive-inbox extension of the Pi process in pane.
-func (p piProfile) Deliver(ctx context.Context, paneID, _, text string, logger *slog.Logger) error {
-	process, err := harnessProcess(ctx, p, paneID, logger)
-	if err != nil {
-		return err
-	}
-	path, err := socketPath("hive-pi", process.PID, filepath.Join(os.TempDir(), "hive-pi"))
+func (piProfile) Deliver(ctx context.Context, paneID, _, text string, logger *slog.Logger) error {
+	path, err := piInbox(ctx, paneID, logger)
 	if err != nil {
 		return fmt.Errorf("%w: restart the agent, so pi loads the hive-inbox extension", err)
 	}
@@ -107,10 +106,21 @@ func (p piProfile) Deliver(ctx context.Context, paneID, _, text string, logger *
 	if err != nil {
 		return err
 	}
-	if err := writeLine(ctx, path, line); err != nil {
+	err = writeLine(ctx, path, line)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("no message pipe %s: restart the agent, so pi loads the hive-inbox extension", path)
+	}
+	if err != nil {
 		return fmt.Errorf("write to the message socket %s: %w", path, err)
 	}
 	return nil
+}
+
+// piPipe returns the Windows pipe name of the hive-inbox extension in pane of
+// the herdr at socket. The extension makes the same name from its environment.
+func piPipe(socket, pane string) string {
+	sum := sha256.Sum256([]byte(socket + "\x00" + pane))
+	return `\\.\pipe\hive-pi-` + hex.EncodeToString(sum[:16])
 }
 
 // Models runs pi --list-models and returns each row of its table as

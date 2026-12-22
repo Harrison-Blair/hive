@@ -10,8 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 	"github.com/charmbracelet/x/ansi"
 )
+
+// realPath is the PATH before TestMain replaced it.
+var realPath string
 
 func TestMain(m *testing.M) {
 	for _, key := range []string{"HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH", "HIVE_HOME", "HIVE_NO_STARTUP"} {
@@ -25,8 +29,10 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	if err := os.Setenv("HOME", userHome); err != nil {
-		panic(err)
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, userHome); err != nil {
+			panic(err)
+		}
 	}
 	// Bare hive updates each harness CLI on PATH. PATH holds only a fake of
 	// each one, so a test never updates a real CLI.
@@ -35,10 +41,11 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	for _, name := range []string{"claude", "codex", "pi"} {
-		if err := os.WriteFile(filepath.Join(fakes, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		if err := ostest.Script(fakes, name, "#!/bin/sh\n"); err != nil {
 			panic(err)
 		}
 	}
+	realPath = os.Getenv("PATH")
 	if err := os.Setenv("PATH", fakes); err != nil {
 		panic(err)
 	}
@@ -174,7 +181,7 @@ func helpCommands(help string) []string {
 
 func TestBareHiveWithoutHiveHomeUsesDotHiveInUserHome(t *testing.T) {
 	userHome := t.TempDir()
-	t.Setenv("HOME", userHome)
+	ostest.SetUserHome(t, userHome)
 	t.Setenv("HIVE_HOME", "")
 	t.Chdir(t.TempDir())
 	var stdout, stderr bytes.Buffer
@@ -189,7 +196,7 @@ func TestBareHiveWithoutHiveHomeUsesDotHiveInUserHome(t *testing.T) {
 }
 
 func TestBareHiveWithoutUserHomeFailsWithNoPicker(t *testing.T) {
-	t.Setenv("HOME", "")
+	ostest.SetUserHome(t, "")
 	t.Setenv("HIVE_HOME", "")
 	var stdout, stderr bytes.Buffer
 	status := executeWithStreams(nil, strings.NewReader(""), &stdout, &stderr)

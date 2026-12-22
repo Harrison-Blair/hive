@@ -10,6 +10,7 @@ import (
 
 	"github.com/Harrison-Blair/hive/cmd/common"
 	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 )
 
 func TestRootGuideNamesEachCommandAndFlag(t *testing.T) {
@@ -153,7 +154,7 @@ func TestRootGuideDoesNotCreateAMissingHome(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			t.Setenv("HOME", test.home)
+			ostest.SetUserHome(t, test.home)
 			t.Setenv("HIVE_HOME", test.hiveHome)
 			for _, args := range [][]string{{"guide"}, {"--json", "guide"}} {
 				var stdout, stderr bytes.Buffer

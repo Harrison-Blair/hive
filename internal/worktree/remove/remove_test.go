@@ -11,13 +11,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
 	"github.com/Harrison-Blair/hive/internal/lib/output"
+	"github.com/Harrison-Blair/hive/internal/lib/store/storetest"
 	"github.com/Harrison-Blair/hive/internal/worktree"
 )
 
@@ -274,6 +274,67 @@ func TestRemoveReportsTheClosedWorkspaceWhenGitFails(t *testing.T) {
 	}
 }
 
+// TestRemoveIsPartialWhenGitStopsPartWay proves that a git worktree remove
+// that deletes files and then fails is partial, that its error does not claim
+// that the checkout is whole, and that a second remove clears the record when
+// nothing is at the path.
+func TestRemoveIsPartialWhenGitStopsPartWay(t *testing.T) {
+	// The test reads the error text of git.
+	t.Setenv("LC_ALL", "C")
+	for _, open := range []bool{false, true} {
+		t.Run(fmt.Sprintf("open workspace %t", open), func(t *testing.T) {
+			fake, home, repo, checkout := made(t)
+			want := []output.Effect{}
+			closed := ""
+			if open {
+				ws, _ := fake.AddWorkspace("", checkout.Path, false)
+				want = append(want, output.Effect{Resource: "workspace", Path: ws.ID, Action: "closed"})
+				closed = "; closed workspaces " + ws.ID
+			}
+			release := holdDirectory(t, checkout.Path)
+			envelope := removeRun(t, home, repo, "feat")
+			release()
+			if entries, err := os.ReadDir(checkout.Path); err != nil || len(entries) != 0 {
+				t.Fatalf("checkout holds %v, %v; want an empty directory left by git", entries, err)
+			}
+			if envelope.Outcome != output.OutcomePartial || envelope.Phase != "remove" || !slices.Equal(envelope.Effects, want) {
+				t.Fatalf("envelope = %+v; want partial in phase remove with effects %+v", envelope, want)
+			}
+			message := errorText(envelope)
+			for _, part := range []string{
+				"failed to delete",
+				"files of the checkout can be gone",
+				"check what is left at " + checkout.Path + " before you delete it",
+				"run the same command again when nothing is at that path",
+			} {
+				if !strings.Contains(message, part) {
+					t.Errorf("error = %q; want it to contain %q", message, part)
+				}
+			}
+			if !strings.HasSuffix(message, "at that path"+closed) {
+				t.Errorf("error = %q; want it to end with the closed workspaces %q", message, closed)
+			}
+			for _, wrong := range []string{"nothing was removed", "was not removed"} {
+				if strings.Contains(message, wrong) {
+					t.Errorf("error = %q; want it without %q", message, wrong)
+				}
+			}
+			record := filepath.Join(worktree.Dir, filepath.Base(filepath.Dir(checkout.Path)), "worktree.json")
+			if _, err := os.Stat(filepath.Join(home, record)); err != nil {
+				t.Fatalf("record stat = %v; want it kept", err)
+			}
+			if err := os.Remove(checkout.Path); err != nil {
+				t.Fatal(err)
+			}
+			again := removeRun(t, home, repo, "feat")
+			want = []output.Effect{{Resource: "record", Path: record, Action: "removed"}}
+			if again.Outcome != output.OutcomeOK || !slices.Equal(again.Effects, want) {
+				t.Fatalf("second remove = %+v; want ok with effects %+v", again, want)
+			}
+		})
+	}
+}
+
 // TestRemoveFinishesARemoveThatLeftTheRecord proves that a remove whose
 // record removal fails after git removed the checkout is partial, and that
 // a second remove of the branch, which now has no checkout, removes the
@@ -282,15 +343,9 @@ func TestRemoveFinishesARemoveThatLeftTheRecord(t *testing.T) {
 	_, home, repo, checkout := made(t)
 	record := filepath.Join(worktree.Dir, filepath.Base(filepath.Dir(checkout.Path)), "worktree.json")
 	// The record removal needs the store lock: hold it for the first remove.
-	lock, err := os.OpenFile(filepath.Join(home, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		t.Fatal(err)
-	}
+	release := storetest.Lock(t, filepath.Join(home, "lock"))
 	envelope := removeRun(t, home, repo, "feat")
-	_ = lock.Close()
+	release()
 	want := []output.Effect{{Resource: "worktree", Path: checkout.Path, Action: "removed"}}
 	if envelope.Outcome != output.OutcomePartial || envelope.Phase != "record" || !slices.Equal(envelope.Effects, want) {
 		t.Fatalf("envelope = %+v; want partial in phase record with effects %+v", envelope, want)

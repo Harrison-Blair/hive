@@ -21,6 +21,7 @@
 !reference/herdr/raw/default-config.toml
 
 # Repo config
+!.gitattributes
 !.gitignore
 !.github/workflows/ci.yml
 !.github/workflows/release.yml

@@ -80,7 +80,8 @@ func parseList(out string) []listed {
 	for scanner.Scan() {
 		line := scanner.Text()
 		if path, ok := strings.CutPrefix(line, "worktree "); ok {
-			checkouts = append(checkouts, listed{path: path})
+			// Git writes / on Windows too.
+			checkouts = append(checkouts, listed{path: filepath.FromSlash(path)})
 			continue
 		}
 		if ref, ok := strings.CutPrefix(line, "branch refs/heads/"); ok && len(checkouts) > 0 {
