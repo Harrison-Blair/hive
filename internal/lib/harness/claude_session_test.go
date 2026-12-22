@@ -8,9 +8,9 @@ import (
 )
 
 const (
-	testPipe = `\\.\pipe\cc-1234`
-	// The name holds the SHA-256 of testPipe, from sha256sum.
-	testKey = "42.27c9a01dce01149f7b3e50223bf823451d215f01ae4c701ee51a5a2002704adf.key"
+	testPipe = `\\.\pipe\LOCAL\cc-1234`
+	// The name holds the SHA-256 of testPipe in lowercase, from sha256sum.
+	testKey = "42.20789da75b85ce8c805a6474c32fe36b61f79c919e9dbb8e52f24b71e4e0335a.key"
 )
 
 // sessionDir makes a sessions directory with the session file and the key
@@ -30,7 +30,7 @@ func sessionDir(t *testing.T, session, key string) string {
 }
 
 func TestClaudeSessionGivesThePipeAndTheAuthLine(t *testing.T) {
-	dir := sessionDir(t, `{"pid":42,"messagingSocketPath":"\\\\.\\pipe\\cc-1234"}`, `{"peerToken":"s3cr3t","other":1}`)
+	dir := sessionDir(t, `{"pid":42,"messagingSocketPath":"\\\\.\\pipe\\LOCAL\\cc-1234"}`, `{"peerToken":"s3cr3t","other":1}`)
 	pipe, auth, err := claudeSession(dir, 42)
 	if err != nil || pipe != testPipe || string(auth) != `{"type":"auth","token":"s3cr3t"}`+"\n" {
 		t.Fatalf("claudeSession() = %q, %q, %v; want the pipe and its auth line", pipe, auth, err)
@@ -38,7 +38,7 @@ func TestClaudeSessionGivesThePipeAndTheAuthLine(t *testing.T) {
 }
 
 func TestClaudeSessionFailsWithoutTheTokenInTheError(t *testing.T) {
-	const session = `{"messagingSocketPath":"\\\\.\\pipe\\cc-1234"}`
+	const session = `{"messagingSocketPath":"\\\\.\\pipe\\LOCAL\\cc-1234"}`
 	cases := []struct{ name, session, key, want string }{
 		{"no session file", "", `{"peerToken":"s3cr3t"}`, "has no session file"},
 		{"bad session file", "{", `{"peerToken":"s3cr3t"}`, "is not valid"},

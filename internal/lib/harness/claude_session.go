@@ -15,8 +15,8 @@ import (
 // claudeSession reads the inbox of the Claude Code process pid from its
 // sessions directory: the pipe name, and the auth line for it with its
 // newline. Claude Code 2.1.356 writes <pid>.json with messagingSocketPath,
-// and beside it <pid>.<SHA-256 of that path>.key with peerToken. No error
-// holds data of the key file.
+// and beside it <pid>.<SHA-256 of that path in lowercase>.key with peerToken.
+// No error holds data of the key file.
 func claudeSession(dir string, pid int) (pipe string, auth []byte, err error) {
 	id := strconv.Itoa(pid)
 	path := filepath.Join(dir, id+".json")
@@ -34,7 +34,7 @@ func claudeSession(dir string, pid int) (pipe string, auth []byte, err error) {
 	if !strings.HasPrefix(session.Pipe, `\\.\pipe\`) {
 		return "", nil, fmt.Errorf("the claude session file %s names no message pipe", path)
 	}
-	sum := sha256.Sum256([]byte(session.Pipe))
+	sum := sha256.Sum256([]byte(strings.ToLower(session.Pipe)))
 	path = filepath.Join(dir, id+"."+hex.EncodeToString(sum[:])+".key")
 	data, err = os.ReadFile(path)
 	if err != nil {

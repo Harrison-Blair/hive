@@ -25,8 +25,10 @@ func claudeInbox(t testing.TB, pane Pane) (address, auth string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Each test has its own directory, so its name makes the pipe unique.
-	address = fmt.Sprintf(`\\.\pipe\hive-test-claude-%x-%d`, sha256.Sum256([]byte(dir)), pane.PID)
+	// Each test has its own directory, so its name makes the pipe unique. The
+	// uppercase letters show that the key file has the hash of the lowercase
+	// name.
+	address = fmt.Sprintf(`\\.\pipe\Hive-Test-Claude-%x-%d`, sha256.Sum256([]byte(dir)), pane.PID)
 	token := fmt.Sprintf("token-%d", pane.PID)
 	write := func(name string, value map[string]string) {
 		data, err := json.Marshal(value)
@@ -38,7 +40,7 @@ func claudeInbox(t testing.TB, pane Pane) (address, auth string) {
 		}
 	}
 	write(fmt.Sprintf("%d.json", pane.PID), map[string]string{"messagingSocketPath": address})
-	write(fmt.Sprintf("%d.%x.key", pane.PID, sha256.Sum256([]byte(address))), map[string]string{"peerToken": token})
+	write(fmt.Sprintf("%d.%x.key", pane.PID, sha256.Sum256([]byte(strings.ToLower(address)))), map[string]string{"peerToken": token})
 	return address, `{"type":"auth","token":"` + token + `"}` + "\n"
 }
 
