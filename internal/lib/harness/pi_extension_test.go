@@ -253,13 +253,15 @@ func runExtensionIn(t *testing.T, socket, pane string) (string, io.Writer, <-cha
 	if onWindows {
 		inbox = piPipe(socket, pane)
 	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if conn, err := ipc.Dial(t.Context(), inbox); err == nil {
+	// A loaded Windows runner can take more than 10 s to start Node.
+	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		conn, err := ipc.Dial(t.Context(), inbox)
+		if err == nil {
 			_ = conn.Close()
 			return inbox, stdin, events, stop
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("no extension inbox at %s", inbox)
+			t.Fatalf("no extension inbox: %v", err)
 		}
 	}
 }

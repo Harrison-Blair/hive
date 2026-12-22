@@ -58,6 +58,8 @@ type Pane struct {
 	Session string
 	// PID is the process ID that pane.process_info gives for the agent.
 	PID int
+	// ShellPID is the process ID of the shell, or 0 for PID - 1.
+	ShellPID int
 	// NoArgv makes pane.process_info give no arguments, as herdr does for a
 	// process that it cannot read.
 	NoArgv bool
@@ -525,8 +527,12 @@ func (h *Herdr) dispatch(method string, params map[string]any) (any, *serverErro
 			}
 			processes = append(processes, process)
 		}
+		shell := pane.ShellPID
+		if shell == 0 {
+			shell = pane.PID - 1
+		}
 		return map[string]any{"type": "pane_process_info", "process_info": map[string]any{
-			"pane_id": pane.ID, "shell_pid": pane.PID - 1, "foreground_process_group_id": pane.PID, "foreground_processes": processes,
+			"pane_id": pane.ID, "shell_pid": shell, "foreground_process_group_id": pane.PID, "foreground_processes": processes,
 		}}, nil
 	case "pane.read":
 		pane, failed := paneOf()
