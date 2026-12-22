@@ -169,38 +169,38 @@ func TestDiscoverReadsALongReplyLine(t *testing.T) {
 
 // C6: the CLI never replies.
 func TestDiscoverStopsASilentCLIAtTheLimit(t *testing.T) {
-	shorten(t, &modelsTimeout, 200*time.Millisecond)
+	shorten(t, &modelsTimeout, fakeLimit)
 	notes := installFake(t, "fake", "silent")
 	logger, buf := jsonLogger()
 	started := time.Now()
 	rows, err := discover(context.Background(), logger, "fake", nil, echoTalk)
 	elapsed := time.Since(started)
-	if err == nil || err.Error() != "fake: no model list within 200ms" {
+	if err == nil || err.Error() != "fake: no model list within "+fakeLimit.String() {
 		t.Fatalf("rows = %v, err = %v; want the limit error", rows, err)
 	}
-	if elapsed < 200*time.Millisecond || elapsed > 900*time.Millisecond {
-		t.Fatalf("elapsed = %s; want 200ms to 900ms", elapsed)
+	if elapsed < fakeLimit || elapsed > fakeLimit+700*time.Millisecond {
+		t.Fatalf("elapsed = %s; want %s and at most 700ms more", elapsed, fakeLimit)
 	}
 	waitGone(t, notes, "pid")
 	events := logEvents(t, buf, "external process")
-	if len(events) != 1 || events[0]["level"] != "ERROR" || events[0]["error"] != "fake: no model list within 200ms" || events[0]["rows"] != float64(0) {
+	if len(events) != 1 || events[0]["level"] != "ERROR" || events[0]["error"] != "fake: no model list within "+fakeLimit.String() || events[0]["rows"] != float64(0) {
 		t.Fatalf("events = %v; want one error event", events)
 	}
 }
 
 // C26 at the limit: a child holds the output of a silent CLI.
 func TestDiscoverEndsAtTheLimitWhenAChildHoldsTheOutput(t *testing.T) {
-	shorten(t, &modelsTimeout, 200*time.Millisecond)
+	shorten(t, &modelsTimeout, fakeLimit)
 	notes := installFake(t, "fake", "silent-child")
 	t.Cleanup(func() { killNote(t, notes, "child") })
 	started := time.Now()
 	_, err := discover(context.Background(), nil, "fake", nil, echoTalk)
 	elapsed := time.Since(started)
-	if err == nil || err.Error() != "fake: no model list within 200ms" {
+	if err == nil || err.Error() != "fake: no model list within "+fakeLimit.String() {
 		t.Fatalf("err = %v; want the limit error", err)
 	}
-	if elapsed > 900*time.Millisecond {
-		t.Fatalf("elapsed = %s; want at most 900ms", elapsed)
+	if elapsed > fakeLimit+700*time.Millisecond {
+		t.Fatalf("elapsed = %s; want at most 700ms more than %s", elapsed, fakeLimit)
 	}
 	waitGone(t, notes, "pid")
 }
@@ -252,8 +252,8 @@ func TestDiscoverStopsACLIThatStaysAfterTheReply(t *testing.T) {
 	if err != nil || !slices.Equal(rows, []string{"a"}) {
 		t.Fatalf("rows = %v, err = %v; want [a]", rows, err)
 	}
-	if elapsed < time.Second || elapsed > 1800*time.Millisecond {
-		t.Fatalf("elapsed = %s; want 1s to 1.8s", elapsed)
+	if elapsed < time.Second || elapsed > fakeLimit+1600*time.Millisecond {
+		t.Fatalf("elapsed = %s; want 1s to %s", elapsed, fakeLimit+1600*time.Millisecond)
 	}
 	waitGone(t, notes, "pid")
 }
@@ -280,8 +280,8 @@ func TestDiscoverEndsWhenAChildHoldsTheOutput(t *testing.T) {
 	if err != nil || !slices.Equal(rows, []string{"a"}) {
 		t.Fatalf("rows = %v, err = %v; want [a]", rows, err)
 	}
-	if elapsed > 1800*time.Millisecond {
-		t.Fatalf("elapsed = %s; want at most 1.8s", elapsed)
+	if elapsed > fakeLimit+1600*time.Millisecond {
+		t.Fatalf("elapsed = %s; want at most %s", elapsed, fakeLimit+1600*time.Millisecond)
 	}
 	waitGone(t, notes, "pid")
 	// hive closes its end of the output pipe that the child still holds.
@@ -338,7 +338,8 @@ func TestModelsFailWhenTheCLIIsMissing(t *testing.T) {
 // G6: the reply comes before the limit, and the exit wait runs past it. The
 // list stays the result.
 func TestDiscoverKeepsAReplyWhenTheExitWaitPassesTheLimit(t *testing.T) {
-	shorten(t, &modelsTimeout, 300*time.Millisecond)
+	shorten(t, &modelsTimeout, fakeLimit+100*time.Millisecond)
+	shorten(t, &exitWait, fakeLimit+800*time.Millisecond)
 	notes := installFake(t, "fake", "stay")
 	rows, err := discover(context.Background(), nil, "fake", nil, echoTalk)
 	if err != nil || !slices.Equal(rows, []string{"a"}) {

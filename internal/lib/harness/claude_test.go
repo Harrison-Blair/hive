@@ -248,7 +248,8 @@ func TestClaudeModelsIgnoresOtherMessages(t *testing.T) {
 // C8 and finding 1 of review round 1: an error reply before the limit stays
 // the cause when the wait for the exit of the CLI passes the limit.
 func TestClaudeModelsKeepsAnErrorReplyWhenTheExitWaitPassesTheLimit(t *testing.T) {
-	shorten(t, &modelsTimeout, 500*time.Millisecond)
+	shorten(t, &modelsTimeout, fakeLimit+300*time.Millisecond)
+	shorten(t, &exitWait, fakeLimit+800*time.Millisecond)
 	notes := fakeClaude(t, `{"type":"control_response","response":{"subtype":"error","request_id":"{{ID}}","error":"explicit init failure"}}`)
 	t.Setenv("HIVE_FAKE_STAY", "1")
 	logger, buf := jsonLogger()

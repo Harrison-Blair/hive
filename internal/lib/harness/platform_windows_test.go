@@ -3,9 +3,14 @@ package harness
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
+
+// fakeLimit is a short limit that still lets a fake CLI start. Windows can
+// take more than 200 ms to start a new copy of the test binary.
+const fakeLimit = 2 * time.Second
 
 // The cause of a delivery to an agent with no inbox.
 const (

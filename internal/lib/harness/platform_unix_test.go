@@ -8,7 +8,11 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
+	"time"
 )
+
+// fakeLimit is a short limit that still lets a fake CLI start.
+const fakeLimit = 200 * time.Millisecond
 
 // The cause of a delivery to an agent with no inbox.
 const (

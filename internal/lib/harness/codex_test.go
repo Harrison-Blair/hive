@@ -367,7 +367,8 @@ func TestCodexModelsFailures(t *testing.T) {
 // C8 and finding 1 of review round 1, for Codex: a model/list error before
 // the limit stays the cause when the exit wait passes the limit.
 func TestCodexModelsKeepsAnErrorReplyWhenTheExitWaitPassesTheLimit(t *testing.T) {
-	shorten(t, &modelsTimeout, 500*time.Millisecond)
+	shorten(t, &modelsTimeout, fakeLimit+300*time.Millisecond)
+	shorten(t, &exitWait, fakeLimit+800*time.Millisecond)
 	notes := fakeCodexApp(t, codexScript{Init: []string{codexInitOK}, Pages: []codexStep{{Lines: []string{codexError("explicit list failure")}}}})
 	t.Setenv("HIVE_FAKE_STAY", "1")
 	_, err := codexModels(t, nil)
@@ -380,13 +381,15 @@ func TestCodexModelsKeepsAnErrorReplyWhenTheExitWaitPassesTheLimit(t *testing.T)
 // C10 and finding 3 of review round 1: one limit for all pages. Each page is
 // within the limit alone, and the two together are not.
 func TestCodexModelsHasOneLimitForAllPages(t *testing.T) {
-	shorten(t, &modelsTimeout, 600*time.Millisecond)
+	limit := fakeLimit + 400*time.Millisecond
+	shorten(t, &modelsTimeout, limit)
+	delay := int((limit/2 + 100*time.Millisecond).Milliseconds())
 	notes := fakeCodexApp(t, codexScript{Init: []string{codexInitOK}, Pages: []codexStep{
-		{DelayMS: 400, Lines: []string{codexPage("cursor-1", "gpt-6.2-sol")}},
-		{Cursor: "cursor-1", DelayMS: 400, Lines: []string{codexPage("", "gpt-6-sol")}},
+		{DelayMS: delay, Lines: []string{codexPage("cursor-1", "gpt-6.2-sol")}},
+		{Cursor: "cursor-1", DelayMS: delay, Lines: []string{codexPage("", "gpt-6-sol")}},
 	}})
 	models, err := codexModels(t, nil)
-	if err == nil || err.Error() != "codex: no model list within 600ms" || models != nil {
+	if err == nil || err.Error() != "codex: no model list within "+limit.String() || models != nil {
 		t.Fatalf("models = %v, err = %v; want the limit error and no rows", models, err)
 	}
 	if readNote(t, notes, "page-2") != "requested" {
@@ -396,18 +399,18 @@ func TestCodexModelsHasOneLimitForAllPages(t *testing.T) {
 
 // C10: the second page is not there at the limit.
 func TestCodexModelsSecondPageAtTheLimit(t *testing.T) {
-	shorten(t, &modelsTimeout, 200*time.Millisecond)
+	shorten(t, &modelsTimeout, fakeLimit)
 	notes := fakeCodexApp(t, codexScript{Init: []string{codexInitOK}, Pages: []codexStep{
 		{Lines: []string{codexPage("cursor-1", "gpt-6.2-sol")}},
 		{Cursor: "cursor-1", Hang: true},
 	}})
 	started := time.Now()
 	models, err := codexModels(t, nil)
-	if err == nil || err.Error() != "codex: no model list within 200ms" || models != nil {
+	if err == nil || err.Error() != "codex: no model list within "+fakeLimit.String() || models != nil {
 		t.Fatalf("models = %v, err = %v; want the limit error and no list", models, err)
 	}
-	if elapsed := time.Since(started); elapsed > 900*time.Millisecond {
-		t.Fatalf("elapsed = %s; want at most 900ms", elapsed)
+	if elapsed := time.Since(started); elapsed > fakeLimit+700*time.Millisecond {
+		t.Fatalf("elapsed = %s; want at most 700ms more than %s", elapsed, fakeLimit)
 	}
 	waitGone(t, notes, "pid")
 }
