@@ -11,13 +11,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
 	"github.com/Harrison-Blair/hive/internal/lib/output"
+	"github.com/Harrison-Blair/hive/internal/lib/store/storetest"
 	"github.com/Harrison-Blair/hive/internal/worktree"
 )
 
@@ -282,15 +282,9 @@ func TestRemoveFinishesARemoveThatLeftTheRecord(t *testing.T) {
 	_, home, repo, checkout := made(t)
 	record := filepath.Join(worktree.Dir, filepath.Base(filepath.Dir(checkout.Path)), "worktree.json")
 	// The record removal needs the store lock: hold it for the first remove.
-	lock, err := os.OpenFile(filepath.Join(home, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		t.Fatal(err)
-	}
+	release := storetest.Lock(t, filepath.Join(home, "lock"))
 	envelope := removeRun(t, home, repo, "feat")
-	_ = lock.Close()
+	release()
 	want := []output.Effect{{Resource: "worktree", Path: checkout.Path, Action: "removed"}}
 	if envelope.Outcome != output.OutcomePartial || envelope.Phase != "record" || !slices.Equal(envelope.Effects, want) {
 		t.Fatalf("envelope = %+v; want partial in phase record with effects %+v", envelope, want)

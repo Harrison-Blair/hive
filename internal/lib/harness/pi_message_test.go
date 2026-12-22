@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
+	"github.com/Harrison-Blair/hive/internal/lib/store"
 )
 
 func TestPiInboxArgsWritesTheExtension(t *testing.T) {
@@ -66,7 +67,7 @@ func piPane(t *testing.T) agenttest.Pane {
 
 func TestPiDeliverWritesOneLineToTheExtensionSocket(t *testing.T) {
 	pane := piPane(t)
-	lines := agenttest.ListenPi(t, pane.PID)
+	lines := agenttest.ListenPi(t, pane)
 	profile, _ := Lookup("pi")
 	if err := profile.Deliver(deliverCtx(t), pane.ID, "boss", "⬢ boss: say \"hi\"\nnow", nil); err != nil {
 		t.Fatalf("Deliver error = %v", err)
@@ -82,12 +83,11 @@ func TestPiDeliverWritesOneLineToTheExtensionSocket(t *testing.T) {
 }
 
 func TestPiDeliverFailsWithoutSocket(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	pane := piPane(t)
 	profile, _ := Lookup("pi")
 	err := profile.Deliver(deliverCtx(t), pane.ID, "boss", "hi", nil)
-	if err == nil || !strings.Contains(err.Error(), "no message socket") || !strings.Contains(err.Error(), "restart") {
-		t.Fatalf("Deliver error = %v; want no message socket and restart", err)
+	if err == nil || !strings.Contains(err.Error(), noPiInbox) || !strings.Contains(err.Error(), "restart") {
+		t.Fatalf("Deliver error = %v; want no inbox and restart", err)
 	}
 }
 
@@ -126,7 +126,7 @@ func TestPiInboxArgsNeverShowsAPartialExtension(t *testing.T) {
 		if err := os.WriteFile(path+".old", old, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Rename(path+".old", path); err != nil {
+		if err := store.Rename(path+".old", path); err != nil {
 			t.Fatal(err)
 		}
 		var wg sync.WaitGroup

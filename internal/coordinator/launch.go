@@ -2,13 +2,13 @@ package coordinator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/Harrison-Blair/hive/internal/agent"
@@ -22,6 +22,12 @@ import (
 // Name is the agent name of the coordinator record when the start directory
 // gives no name. In directory DIR the name is DIR-coordinator.
 const Name = "coordinator"
+
+// ExitError reports that the harness ran and ended with a status other than
+// zero. Only Windows gives it, where hive waits for the harness.
+type ExitError struct{ Status int }
+
+func (e *ExitError) Error() string { return fmt.Sprintf("the harness exited with status %d", e.Status) }
 
 // Options holds the inputs of one bare hive run.
 type Options struct {
@@ -40,7 +46,7 @@ type Options struct {
 	// Pick shows the picker with the last choice. ok is false when the user
 	// quits.
 	Pick func(last Choice, hasLast bool) (choice Choice, ok bool, err error)
-	// Exec replaces this process with the harness, in dir and with the
+	// Exec runs the harness in place of this process, in dir and with the
 	// environment env. ExecHarness is the production value.
 	Exec func(dir, binary string, args, env []string) error
 	// Guide is the hive guide. The harness gets it in its system prompt.
@@ -84,7 +90,7 @@ func Main(home, dir, guideText string, in io.Reader, out io.Writer) error {
 
 // Run updates the harness CLIs, shows the picker, saves the choice and the
 // coordinator record, labels the tab of the pane with the coordinator name,
-// and then replaces this process with the harness. When a live agent in
+// and then runs the harness in place of this process. When a live agent in
 // another pane has the name by then, for example another bare hive that
 // resolved the same name, the record gets the next free name of the
 // directory. A quit returns nil and writes nothing.
@@ -160,7 +166,7 @@ func Run(opts Options) error {
 	if opts.Pane != "" {
 		labelTab(opts.Pane, name, logger)
 	}
-	binary := profile.ProcessNames()[0]
+	binary := profile.Kind()
 	inbox, err := profile.InboxArgs(opts.Home)
 	if err != nil {
 		logger.Error("inbox failed", "harness", choice.Harness, "error", err.Error())
@@ -169,7 +175,13 @@ func Run(opts Options) error {
 	guideArgs := profile.GuideArgs(opts.Guide)
 	args := profile.Args(choice.Model, append(inbox, guideArgs...))
 	logger.Info("exec harness", "binary", binary, "args", guide.Redact(args, guideArgs), "cwd", opts.Dir)
-	if err := opts.Exec(opts.Dir, binary, args, harnessEnv(os.Environ(), opts.Home, scratch)); err != nil {
+	err = opts.Exec(opts.Dir, binary, args, harnessEnv(os.Environ(), opts.Home, scratch))
+	var exit *ExitError
+	if errors.As(err, &exit) {
+		logger.Info("harness exited", "binary", binary, "status", exit.Status)
+		return err
+	}
+	if err != nil {
 		logger.Error("exec harness failed", "binary", binary, "error", err.Error())
 		return fmt.Errorf("start %s: %w", binary, err)
 	}
@@ -205,8 +217,9 @@ func harnessEnv(environ []string, home, scratch string) []string {
 	return append(env, "HIVE_HOME="+home, "HIVE_TMP="+scratch)
 }
 
-// ExecHarness changes to dir and replaces this process with binary and env.
-// It returns only on an error.
+// ExecHarness changes to dir and runs binary with env in place of this
+// process. On Windows it returns when the harness ends, and elsewhere only on
+// an error.
 func ExecHarness(dir, binary string, args, env []string) error {
 	path, err := exec.LookPath(binary)
 	if err != nil {
@@ -215,5 +228,5 @@ func ExecHarness(dir, binary string, args, env []string) error {
 	if err := os.Chdir(dir); err != nil {
 		return err
 	}
-	return syscall.Exec(path, append([]string{binary}, args...), env)
+	return execute(path, binary, args, env)
 }

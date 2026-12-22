@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 )
 
 // Each call runs one fetch from the live model and returns just its logs.
@@ -188,10 +189,10 @@ func TestGraphLogsGitFailures(t *testing.T) {
 	// A Git wrapper can fail without emitting a diagnostic. Exit 1
 	// belongs to the detached case only for symbolic-ref.
 	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+	if err := ostest.Script(bin, "git", "#!/bin/sh\nexit 1\n"); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("PATH", bin)
 	wantLog(t, refresh(tick), "rev-parse", "ERROR", `"error":"exit status 1"`)
 }
 
@@ -564,7 +565,7 @@ if [ "$3" = rev-parse ] && [ "$4" = --short ]; then
 fi
 exec "$TEST_GIT" "$@"
 `
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(wrapper), 0o700); err != nil {
+	if err := ostest.Script(bin, "git", wrapper); err != nil {
 		t.Fatal(err)
 	}
 	path := os.Getenv("PATH")

@@ -20,9 +20,13 @@ import (
 	"time"
 )
 
-// skipWithoutReleaseTools skips a release script test when bash or git is absent.
+// skipWithoutReleaseTools skips a release script test on Windows and
+// when bash or git is absent.
 func skipWithoutReleaseTools(t *testing.T) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the release scripts run on Linux")
+	}
 	for _, tool := range []string{"bash", "git"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not installed", tool)

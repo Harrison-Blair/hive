@@ -3,16 +3,20 @@ package harness
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Harrison-Blair/hive/internal/lib/ipc"
 	"github.com/Harrison-Blair/hive/internal/lib/style"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -58,7 +62,8 @@ export const isRetryableAssistantError = message => message.errorMessage.include
 // because restoring input clears both kinds of steering messages.
 const fakePi = `
 import assert from "node:assert/strict";
-const ext = await import(process.argv[2]);
+import { pathToFileURL } from "node:url";
+const ext = await import(pathToFileURL(process.argv[2]).href);
 const handlers = {};
 let renderer;
 let running = false;
@@ -179,8 +184,16 @@ process.stdin.on("data", (command) => {
 type event struct{ Event, Text string }
 
 // runExtension runs hive-inbox.ts under node with fakePi. It returns the
-// socket of the extension, the stdin of fakePi, and the channel of its events.
+// inbox of the extension, the stdin of fakePi, and the channel of its events.
 func runExtension(t *testing.T) (string, io.Writer, <-chan event) {
+	t.Helper()
+	inbox, stdin, events, _ := runExtensionIn(t, filepath.Join(t.TempDir(), "herdr.sock"), "w1:p1")
+	return inbox, stdin, events
+}
+
+// runExtensionIn is runExtension in pane of the herdr at socket. The last
+// result ends fakePi.
+func runExtensionIn(t *testing.T, socket, pane string) (string, io.Writer, <-chan event, func()) {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -209,7 +222,7 @@ func runExtension(t *testing.T) (string, io.Writer, <-chan event) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(node, runner, extension)
-	cmd.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+runtime)
+	cmd.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+runtime, "HERDR_SOCKET_PATH="+socket, "HERDR_PANE_ID="+pane)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -222,7 +235,8 @@ func runExtension(t *testing.T) (string, io.Writer, <-chan event) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	stop := sync.OnceFunc(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	t.Cleanup(stop)
 	events := make(chan event, 16)
 	go func() {
 		scanner := bufio.NewScanner(stdout)
@@ -235,22 +249,26 @@ func runExtension(t *testing.T) (string, io.Writer, <-chan event) {
 		}
 		close(events)
 	}()
-	socket := filepath.Join(runtime, "hive-pi", strconv.Itoa(cmd.Process.Pid)+".sock")
+	inbox := filepath.Join(runtime, "hive-pi", strconv.Itoa(cmd.Process.Pid)+".sock")
+	if onWindows {
+		inbox = piPipe(socket, pane)
+	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if _, err := os.Stat(socket); err == nil {
-			return socket, stdin, events
+		if conn, err := ipc.Dial(t.Context(), inbox); err == nil {
+			_ = conn.Close()
+			return inbox, stdin, events, stop
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("no extension socket at %s", socket)
+			t.Fatalf("no extension inbox at %s", inbox)
 		}
 	}
 }
 
-// writeTo writes each part to socket in its own write, 200 ms apart, and
+// writeTo writes each part to inbox in its own write, 200 ms apart, and
 // waits for the extension to process the end of the connection.
-func writeTo(t *testing.T, socket string, parts ...string) {
+func writeTo(t *testing.T, inbox string, parts ...string) {
 	t.Helper()
-	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: socket, Net: "unix"})
+	conn, err := ipc.Dial(t.Context(), inbox)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,13 +281,20 @@ func writeTo(t *testing.T, socket string, parts ...string) {
 			t.Fatal(err)
 		}
 	}
-	if err := conn.CloseWrite(); err != nil {
+	socket, ok := conn.(*net.UnixConn)
+	if !ok {
+		// A pipe has no end of one direction, so there is no reply to wait for.
+		_ = conn.Close()
+		time.Sleep(200 * time.Millisecond)
+		return
+	}
+	if err := socket.CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	if err := socket.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.Copy(io.Discard, conn); err != nil {
+	if _, err := io.Copy(io.Discard, socket); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -524,7 +549,34 @@ func TestPiExtensionStopsAtShutdown(t *testing.T) {
 	if got, want := nextEvent(t, events), (event{"timers", "0"}); got != want {
 		t.Fatalf("pi event = %+v; want %+v and no message after the shutdown", got, want)
 	}
-	if _, err := os.Stat(socket); !os.IsNotExist(err) {
-		t.Fatalf("socket after shutdown: %v; want not found", err)
+	if _, err := ipc.Dial(t.Context(), socket); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("inbox after shutdown: %v; want not found", err)
 	}
+}
+
+// Two panes of one herdr have two inboxes, and each gets only its own report.
+func TestPiExtensionOfEachPaneHasItsOwnInbox(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "herdr.sock")
+	one, _, oneEvents, _ := runExtensionIn(t, socket, "w1:p1")
+	two, _, twoEvents, _ := runExtensionIn(t, socket, "w1:p2")
+	writeTo(t, one, `{"text":"to one"}`+"\n")
+	writeTo(t, two, `{"text":"to two"}`+"\n")
+	wantEvents(t, oneEvents, event{"started", "to one"}, event{"idle", ""})
+	wantEvents(t, twoEvents, event{"started", "to two"}, event{"idle", ""})
+}
+
+// On Windows a pi that starts again in its pane can start before the old one
+// releases the pipe. It takes the pipe when it is free.
+func TestPiExtensionTakesThePipeOfAnEndedPi(t *testing.T) {
+	if !onWindows {
+		t.Skip("a Unix socket has the PID of its pi in its name")
+	}
+	socket := filepath.Join(t.TempDir(), "herdr.sock")
+	inbox, _, _, stop := runExtensionIn(t, socket, "w1:p1")
+	_, _, events, _ := runExtensionIn(t, socket, "w1:p1")
+	time.Sleep(500 * time.Millisecond)
+	stop()
+	time.Sleep(time.Second)
+	writeTo(t, inbox, `{"text":"hi"}`+"\n")
+	wantEvents(t, events, event{"started", "hi"})
 }

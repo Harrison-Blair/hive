@@ -64,10 +64,14 @@ func (codexProfile) ReadyTimeout() time.Duration { return 120 * time.Second }
 func (codexProfile) ProcessNames() []string      { return []string{"codex"} }
 
 // GuideArgs gives the guide to Codex as developer instructions: a config
-// override with the guide as one TOML basic string.
+// override with the guide as one TOML basic string. On Windows the value is
+// plain text: Codex keeps a value that is not TOML as it is (0.179.0).
 func (codexProfile) GuideArgs(text string) []string {
 	if text == "" {
 		return nil
+	}
+	if onWindows {
+		return []string{"-c", "developer_instructions=" + startText(text)}
 	}
 	return []string{"-c", "developer_instructions=" + guide.TOMLString(text)}
 }
@@ -99,7 +103,11 @@ func (codexProfile) Deliver(ctx context.Context, paneID, _, text string, logger 
 	started := time.Now()
 	queueCtx, cancel := context.WithTimeout(ctx, queueTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(queueCtx, "codex", "queue", "--thread", thread, "--message", text)
+	binary, script, err := codexCommand()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(queueCtx, binary, append(script, "queue", "--thread", thread, "--message", text)...)
 	// A child of codex can keep the output pipe open after the kill.
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
@@ -134,7 +142,7 @@ func codexThread(ctx context.Context, paneID string, logger *slog.Logger) (strin
 			return session.Value, nil
 		}
 		if time.Now().After(deadline) {
-			return "", fmt.Errorf("codex in pane %s has no session ID after %s: codex makes its session at its first turn; send again after that turn, or restart the agent with a prompt", paneID, sessionTimeout)
+			return "", fmt.Errorf("codex in pane %s has no session ID after %s: codex makes its session at its first turn; send again after that turn, or restart the agent with a prompt. When the agent had a turn, run herdr integration install codex and restart the agent", paneID, sessionTimeout)
 		}
 		select {
 		case <-ctx.Done():

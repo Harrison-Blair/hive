@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/guide"
@@ -16,6 +16,7 @@ import (
 	"github.com/Harrison-Blair/hive/internal/lib/herdr"
 	hivelog "github.com/Harrison-Blair/hive/internal/lib/log"
 	"github.com/Harrison-Blair/hive/internal/lib/output"
+	"github.com/Harrison-Blair/hive/internal/lib/paths"
 	"github.com/Harrison-Blair/hive/internal/worktree"
 )
 
@@ -289,11 +290,10 @@ func validate(options Options) (harness.Profile, string, string, string) {
 	}
 	directory := ""
 	if options.Directory != "" {
-		directory = options.Directory
-		if !filepath.IsAbs(directory) {
-			directory = filepath.Join(options.Cwd, directory)
+		var err error
+		if directory, err = paths.Absolute(options.Cwd, options.Directory); err != nil {
+			return nil, "", "", "--directory: " + err.Error()
 		}
-		directory = filepath.Clean(directory)
 		info, err := os.Stat(directory)
 		if err != nil {
 			return nil, "", "", "--directory: " + err.Error()
@@ -307,6 +307,10 @@ func validate(options Options) (harness.Profile, string, string, string) {
 		data, err := os.ReadFile(options.PromptFile)
 		if err != nil {
 			return nil, "", "", "--prompt-file: " + err.Error()
+		}
+		// JSON to herdr would replace each byte that is not UTF-8.
+		if !utf8.Valid(data) {
+			return nil, "", "", "--prompt-file: " + options.PromptFile + " is not UTF-8 text: save it as UTF-8"
 		}
 		prompt = string(data)
 	}

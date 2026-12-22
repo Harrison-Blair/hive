@@ -89,7 +89,7 @@ func Save(home string, record Record) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	return os.Rename(temp, target)
+	return store.Rename(temp, target)
 }
 
 // Load reads the record of name. A missing record gives ErrNotFound.
@@ -102,7 +102,7 @@ func Load(home, name string) (Record, error) {
 }
 
 func read(file string) (Record, error) {
-	data, err := os.ReadFile(file)
+	data, err := store.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return Record{}, fmt.Errorf("%w: %s", ErrNotFound, strings.TrimSuffix(filepath.Base(file), ".json"))
 	}
@@ -152,7 +152,7 @@ func Remove(home, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := store.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -186,7 +186,7 @@ func RemoveIfSame(home string, want Record) (bool, error) {
 		if err != nil || record.Pane != want.Pane || !record.StartedAt.Equal(want.StartedAt) {
 			return err
 		}
-		if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := store.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		removed = true

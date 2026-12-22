@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/Harrison-Blair/hive/internal/lib/ipc/ipctest"
 )
 
 type recordedRequest struct {
@@ -35,7 +37,7 @@ func newFakeServer(t *testing.T) *fakeServer {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "herdr.sock")
-	listener, err := net.Listen("unix", path)
+	listener, err := ipctest.ListenHerdr(path)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}

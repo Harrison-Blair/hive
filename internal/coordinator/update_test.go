@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -23,7 +24,7 @@ func fakeUpdates(t *testing.T, bodies map[string]string) string {
 	for name, body := range bodies {
 		script := "#!/bin/sh\nPATH=/usr/bin:/bin\ncd '" + notes + "' || exit 90\n" +
 			"[ \"$*\" = update ] || exit 91\n" + body + "\n: > done-" + name + "\n"
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+		if err := ostest.Script(bin, name, script); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -32,7 +33,7 @@ func fakeUpdates(t *testing.T, bodies map[string]string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
+	if err := ostest.Forward(bin, "git", git); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)

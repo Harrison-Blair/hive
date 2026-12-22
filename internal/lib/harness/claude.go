@@ -7,14 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-
-	"github.com/Harrison-Blair/hive/internal/guide"
 )
 
 // claudeProfile is the native profile of Claude Code.
@@ -40,7 +35,7 @@ func (claudeProfile) GuideArgs(text string) []string {
 	if text == "" {
 		return nil
 	}
-	return []string{"--append-system-prompt", guide.OneLine(text)}
+	return []string{"--append-system-prompt", startText(text)}
 }
 
 // Trust gives the trust method of Claude Code 2.1.307. CLAUDE_CODE_SANDBOXED=1
@@ -77,9 +72,7 @@ func (p claudeProfile) Deliver(ctx context.Context, paneID, sender, text string,
 	if !hasArgPair(process.Argv, "--settings", claudeInbound) {
 		return fmt.Errorf("claude process %d was started without --settings %s: restart the agent", process.PID, claudeInbound)
 	}
-	// Claude Code 2.1.314 binds $XDG_RUNTIME_DIR/cc-socks/<pid>.sock, and
-	// falls back to /tmp/cc-socks-<uid> when it cannot use that directory.
-	path, err := socketPath("cc-socks", process.PID, filepath.Join(os.TempDir(), "cc-socks-"+strconv.Itoa(os.Getuid())))
+	path, auth, err := claudeInbox(process.PID)
 	if err != nil {
 		return fmt.Errorf("%w: restart the agent", err)
 	}
@@ -98,7 +91,7 @@ func (p claudeProfile) Deliver(ctx context.Context, paneID, sender, text string,
 	}{"user", message{"user", content}}); err != nil {
 		return err
 	}
-	if err := writeLine(ctx, path, bytes.TrimSuffix(line.Bytes(), []byte("\n"))); err != nil {
+	if err := writeLine(ctx, path, append(auth, bytes.TrimSuffix(line.Bytes(), []byte("\n"))...)); err != nil {
 		return fmt.Errorf("write to the message socket %s: %w", path, err)
 	}
 	return nil

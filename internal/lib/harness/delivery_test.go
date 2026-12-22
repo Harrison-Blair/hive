@@ -15,6 +15,14 @@ func TestGuideArgs(t *testing.T) {
 		"pi":     {"--append-system-prompt", `a "b"\nc\d`},
 		"codex":  {"-c", `developer_instructions="a \"b\"\nc\\d"`},
 	}
+	if onWindows {
+		// The launcher scripts of npm can damage a double quote.
+		cases = map[string][]string{
+			"claude": {"--append-system-prompt", `a 'b'\nc\d`},
+			"pi":     {"--append-system-prompt", `a 'b'\nc\d`},
+			"codex":  {"-c", `developer_instructions=a 'b'\nc\d`},
+		}
+	}
 	for kind, want := range cases {
 		t.Run(kind, func(t *testing.T) {
 			profile, err := Lookup(kind)

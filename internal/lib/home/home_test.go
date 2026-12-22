@@ -4,10 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 )
 
 func TestResolveUsesEnvHome(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	ostest.SetUserHome(t, t.TempDir())
 	envHome := filepath.Join(t.TempDir(), "env")
 
 	got, err := Resolve(envHome, t.TempDir())
@@ -18,7 +20,7 @@ func TestResolveUsesEnvHome(t *testing.T) {
 
 func TestResolveEmptyEnvUsesDotHiveInUserHome(t *testing.T) {
 	userHome := t.TempDir()
-	t.Setenv("HOME", userHome)
+	ostest.SetUserHome(t, userHome)
 
 	got, err := Resolve("", t.TempDir())
 	if want := filepath.Join(userHome, ".hive"); err != nil || got != want {
@@ -31,7 +33,7 @@ func TestResolveEmptyEnvUsesDotHiveInUserHome(t *testing.T) {
 
 func TestResolveIgnoresMarkerAboveWorkingDirectory(t *testing.T) {
 	userHome := t.TempDir()
-	t.Setenv("HOME", userHome)
+	ostest.SetUserHome(t, userHome)
 	marked := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(marked, ".hive"), 0o755); err != nil {
 		t.Fatal(err)
@@ -83,7 +85,7 @@ func TestResolveReturnsPathWithoutSymlinks(t *testing.T) {
 }
 
 func TestResolveFailsWithoutUserHome(t *testing.T) {
-	t.Setenv("HOME", "")
+	ostest.SetUserHome(t, "")
 
 	got, err := Resolve("", t.TempDir())
 	if got != "" || err == nil {

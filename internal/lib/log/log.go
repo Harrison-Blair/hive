@@ -109,8 +109,7 @@ func (w *Writer) Handle(_ context.Context, record slog.Record) error {
 		if err := checkStaticLogPath(w.state.home, date); err != nil {
 			return err
 		}
-		path := filepath.Join(w.state.home, "logs", date+".jsonl")
-		file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		file, err := openDaily(filepath.Join(w.state.home, "logs"), date+".jsonl")
 		if err != nil {
 			return err
 		}
@@ -180,6 +179,18 @@ func (w *Writer) Close() error {
 	w.state.file = nil
 	w.state.date = ""
 	return err
+}
+
+// openDaily opens the daily file name in dir for appends. On Windows, a file
+// from os.Root can be removed while it is open, and one from os.OpenFile
+// cannot.
+func openDaily(dir, name string) (*os.File, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 }
 
 func checkStaticLogPath(home, date string) error {

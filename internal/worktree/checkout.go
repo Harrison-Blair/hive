@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -265,16 +266,29 @@ func leafOf(branch string) string {
 }
 
 // SamePath reports whether a and b name the same directory, with each symlink
-// resolved when the path exists.
+// resolved when the path exists. On Windows the case of a path has no meaning.
 func SamePath(a, b string) bool {
 	if a == "" || b == "" {
 		return false
 	}
-	if resolved, err := filepath.EvalSymlinks(a); err == nil {
-		a = resolved
+	a, b = Resolve(a), Resolve(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
 	}
-	if resolved, err := filepath.EvalSymlinks(b); err == nil {
-		b = resolved
+	return a == b
+}
+
+// Resolve returns path with each symlink resolved, or the clean path when it
+// cannot be resolved, for example when it does not exist. It removes the
+// prefix \\?\ that a Windows program can add to a path.
+func Resolve(path string) string {
+	if long, ok := strings.CutPrefix(path, `\\?\UNC\`); ok {
+		path = `\\` + long
+	} else {
+		path = strings.TrimPrefix(path, `\\?\`)
 	}
-	return filepath.Clean(a) == filepath.Clean(b)
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return filepath.Clean(path)
 }

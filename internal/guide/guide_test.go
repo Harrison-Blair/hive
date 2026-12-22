@@ -141,3 +141,13 @@ func TestRedactReplacesTheGuideValue(t *testing.T) {
 		t.Fatalf("Redact() with no guide args = %q", got)
 	}
 }
+
+// herdr refuses a start argument with a carriage return, which a Windows
+// checkout with CRLF line ends would add.
+func TestEmbeddedTextsHaveNoCarriageReturn(t *testing.T) {
+	for name, text := range map[string]string{"usage.md": notes, "delegation.md": delegation} {
+		if strings.Contains(text, "\r") {
+			t.Errorf("%s holds a carriage return", name)
+		}
+	}
+}

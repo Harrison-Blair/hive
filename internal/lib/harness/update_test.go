@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -20,7 +19,7 @@ func init() {
 	fakeScenarios["update-ok"] = func(f *fakeCLI) int {
 		typed, _ := io.ReadAll(os.Stdin)
 		f.note("stdin", string(typed))
-		f.note("pgid", strconv.Itoa(syscall.Getpgrp()))
+		f.note("pgid", processGroup())
 		f.write("already up to date")
 		return 0
 	}
@@ -141,12 +140,15 @@ func TestUpdateGetsNoInput(t *testing.T) {
 // Ctrl+C in the terminal signals the process group of hive, so an update in
 // that group ends with hive.
 func TestUpdateStaysInTheProcessGroupOfHive(t *testing.T) {
+	if onWindows {
+		t.Skip("a Windows process has no group ID to read")
+	}
 	notes := installFake(t, "codex", "update-ok")
 	logger, _ := jsonLogger()
 	if _, err := Update(context.Background(), "codex", logger); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := readNote(t, notes, "pgid"), strconv.Itoa(syscall.Getpgrp()); got != want {
+	if got, want := readNote(t, notes, "pgid"), processGroup(); got != want {
 		t.Fatalf("process group of the update = %s; want %s", got, want)
 	}
 }

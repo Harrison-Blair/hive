@@ -1,15 +1,10 @@
 package send
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,7 +48,7 @@ func setup(t *testing.T) (*agenttest.Herdr, string, string, string, <-chan strin
 	}
 	fake.StartAgent(kidPane.ID, "kid", "claude", "idle")
 	fake.SetArgs(kidPane.ID, profile.Args("m", nil))
-	return fake, home, bossPane.ID, kidPane.ID, agenttest.ListenClaude(t, kidPane.PID)
+	return fake, home, bossPane.ID, kidPane.ID, agenttest.ListenClaude(t, *kidPane)
 }
 
 // received returns the decoded content of each message line that reached
@@ -353,7 +348,7 @@ func addClaude(t *testing.T, fake *agenttest.Herdr, home, name, parent string) (
 	}
 	fake.StartAgent(pane.ID, name, "claude", "idle")
 	fake.SetArgs(pane.ID, profile.Args("m", nil))
-	return pane.ID, listenBeside(t, "cc-socks", pane.PID)
+	return pane.ID, agenttest.ListenClaude(t, *pane)
 }
 
 // addPi adds a pi agent with the record name and no parent, and an inbox
@@ -365,36 +360,7 @@ func addPi(t *testing.T, fake *agenttest.Herdr, home, name string) <-chan string
 		t.Fatal(err)
 	}
 	fake.StartAgent(pane.ID, name, "pi", "idle")
-	return listenBeside(t, "hive-pi", pane.PID)
-}
-
-// listenBeside listens on the inbox socket of pid in the directory sub of the
-// XDG_RUNTIME_DIR that an earlier agenttest.ListenClaude set, so two agents of
-// one test share that directory.
-func listenBeside(t *testing.T, sub string, pid int) <-chan string {
-	t.Helper()
-	dir := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), sub)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("unix", filepath.Join(dir, strconv.Itoa(pid)+".sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-	lines := make(chan string, 8)
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			line, _ := bufio.NewReader(conn).ReadString('\n')
-			_ = conn.Close()
-			lines <- line
-		}
-	}()
-	return lines
+	return agenttest.ListenPi(t, *pane)
 }
 
 func listRun(t *testing.T, home string, names []string, options Options) output.Envelope {

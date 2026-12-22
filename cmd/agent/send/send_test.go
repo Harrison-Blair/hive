@@ -1,15 +1,12 @@
 package send
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +48,7 @@ func claudeAgent(t *testing.T, fake *agenttest.Herdr, paneID string) <-chan stri
 	fake.StartAgent(paneID, "kid", "claude", "idle")
 	fake.SetArgs(paneID, profile.Args("m", nil))
 	pane, _ := fake.Pane(paneID)
-	return agenttest.ListenClaude(t, pane.PID)
+	return agenttest.ListenClaude(t, pane)
 }
 
 func TestSendCLISendsTextFromCallerPane(t *testing.T) {
@@ -283,7 +280,7 @@ func twoAgents(t *testing.T) (string, <-chan string) {
 	}
 	fake.StartAgent(sis.ID, "sis", "claude", "idle")
 	fake.SetArgs(sis.ID, profile.Args("m", nil))
-	listenBeside(t, sis.PID)
+	agenttest.ListenClaude(t, *sis)
 	for _, record := range []agent.Record{{Name: "boss", Pane: boss.ID}, {Name: "kid", Pane: kid.ID, Harness: "claude"}, {Name: "sis", Pane: sis.ID, Harness: "claude"}} {
 		if err := agent.Save(home, record); err != nil {
 			t.Fatal(err)
@@ -375,29 +372,4 @@ func TestSendCLITextOfAListHasOneLinePerDelivery(t *testing.T) {
 	if status != 0 || strings.Count(out, "sent to ") != 2 || !strings.Contains(out, "sent to kid (") || !strings.Contains(out, "sent to sis (") {
 		t.Fatalf("status %d, output %q; want one line per agent", status, out)
 	}
-}
-
-// listenBeside listens on the claude inbox socket of pid in the
-// XDG_RUNTIME_DIR that an earlier agenttest.ListenClaude set, so two agents of
-// one test share that directory.
-func listenBeside(t *testing.T, pid int) <-chan string {
-	t.Helper()
-	listener, err := net.Listen("unix", filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "cc-socks", strconv.Itoa(pid)+".sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-	lines := make(chan string, 8)
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			line, _ := bufio.NewReader(conn).ReadString('\n')
-			_ = conn.Close()
-			lines <- line
-		}
-	}()
-	return lines
 }

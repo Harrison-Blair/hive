@@ -12,6 +12,7 @@ import (
 
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 	"github.com/Harrison-Blair/hive/internal/lib/output"
 )
 
@@ -189,6 +190,22 @@ func TestSpawnWithAParentAndNoPromptSendsNoPrompt(t *testing.T) {
 	}
 }
 
+// PowerShell 5.1 writes UTF-16 with >. JSON would replace its bytes.
+func TestSpawnRejectsAPromptFileThatIsNotUTF8(t *testing.T) {
+	fake := agenttest.NewHerdr(t)
+	path := filepath.Join(t.TempDir(), "brief.md")
+	if err := os.WriteFile(path, []byte("\xff\xfeh\x00i\x00"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	envelope := spawnRun(t, agenttest.Home(t), Options{Name: "a", Harness: "pi", Model: "m", PromptFile: path})
+	if envelope.Outcome != "failed" || !strings.Contains(errorText(envelope), "is not UTF-8 text") {
+		t.Fatalf("envelope = %+v; want failed with the encoding", envelope)
+	}
+	if got := fake.Requests("agent.start"); len(got) != 0 {
+		t.Fatalf("agent.start calls = %d; want 0", len(got))
+	}
+}
+
 func TestSpawnReadsPromptFile(t *testing.T) {
 	fake := agenttest.NewHerdr(t)
 	home := agenttest.Home(t)
@@ -342,10 +359,10 @@ func TestSpawnLogsHarnessSessionIDFromStartWhenSpawnEndsAfterStart(t *testing.T)
 	home := agenttest.Home(t)
 	_, callerPane := fake.AddWorkspace("mine", "", false)
 	agents := filepath.Join(home, "agents")
-	if err := os.MkdirAll(agents, 0o555); err != nil {
+	if err := os.MkdirAll(agents, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(agents, 0o755) })
+	ostest.DenyWrite(t, agents)
 	log := agenttest.NewLog(t)
 	options := base("kid")
 	options.CallerPane = callerPane.ID
@@ -576,10 +593,10 @@ func TestSpawnRecordFailureKeepsTheTabRenameError(t *testing.T) {
 	// A read-only agents directory lets the name check pass and the record
 	// write fail.
 	agents := filepath.Join(home, "agents")
-	if err := os.Mkdir(agents, 0o555); err != nil {
+	if err := os.Mkdir(agents, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(agents, 0o755) })
+	ostest.DenyWrite(t, agents)
 	options := base("kid")
 	options.Directory = t.TempDir()
 

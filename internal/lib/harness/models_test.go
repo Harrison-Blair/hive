@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -229,7 +229,7 @@ func TestDiscoverFailsOnAnEarlyExitOrInvalidJSON(t *testing.T) {
 func TestDiscoverFailsWhenTheCLIIsMissing(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	_, err := discover(context.Background(), nil, "fake", nil, echoTalk)
-	if err == nil || err.Error() != `fake: exec: "fake": executable file not found in $PATH` {
+	if err == nil || err.Error() != `fake: exec: "fake": `+exec.ErrNotFound.Error() {
 		t.Fatalf("err = %v; want the not found error", err)
 	}
 }
@@ -285,19 +285,7 @@ func TestDiscoverEndsWhenAChildHoldsTheOutput(t *testing.T) {
 	}
 	waitGone(t, notes, "pid")
 	// hive closes its end of the output pipe that the child still holds.
-	pipe, err := os.Readlink("/proc/" + readNote(t, notes, "child") + "/fd/1")
-	if err != nil {
-		t.Fatalf("output of the child: %v", err)
-	}
-	entries, err := os.ReadDir("/proc/self/fd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if target, err := os.Readlink("/proc/self/fd/" + entry.Name()); err == nil && target == pipe {
-			t.Fatalf("hive still holds the output %s of the CLI as file %s", pipe, entry.Name())
-		}
-	}
+	checkOutputClosed(t, readNote(t, notes, "child"))
 }
 
 // A complete reply is the result, also when the CLI exits with an error after
@@ -330,9 +318,9 @@ func TestModelLimitsAreTheValuesOfThePlan(t *testing.T) {
 // C4: the CLI of the selected harness is not on PATH.
 func TestModelsFailWhenTheCLIIsMissing(t *testing.T) {
 	for kind, want := range map[string]string{
-		"claude": `claude: exec: "claude": executable file not found in $PATH`,
-		"codex":  `codex: exec: "codex": executable file not found in $PATH`,
-		"pi":     `pi --list-models: exec: "pi": executable file not found in $PATH`,
+		"claude": `claude: exec: "claude": ` + exec.ErrNotFound.Error(),
+		"codex":  `codex: exec: "codex": ` + exec.ErrNotFound.Error(),
+		"pi":     `pi --list-models: exec: "pi": ` + exec.ErrNotFound.Error(),
 	} {
 		t.Run(kind, func(t *testing.T) {
 			t.Setenv("PATH", t.TempDir())

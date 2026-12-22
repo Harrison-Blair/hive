@@ -16,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/Harrison-Blair/hive/internal/agent"
 	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
+	"github.com/Harrison-Blair/hive/internal/lib/ostest"
 )
 
 type execCall struct {
@@ -607,7 +608,7 @@ func fakeClaudeCLI(t *testing.T) {
 		"case \"$line\" in *'\"subtype\":\"initialize\"'*) ;; *) exit 3 ;; esac\n" +
 		"printf '%s\\n' '" + reply + "'\n" +
 		"while IFS= read -r line; do :; done\n"
-	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+	if err := ostest.Script(dir, "claude", script); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

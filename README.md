@@ -31,7 +31,7 @@ missing and never deletes its files.
 
 ## Requirements
 
-- Linux on amd64 or arm64.
+- Linux on amd64 or arm64, or [Windows](#windows).
 - [herdr](https://herdr.dev) 0.9.5 (protocol 22).
 - Git.
 - At least one harness: `claude`, `codex`, or `pi`. The picker asks the CLI
@@ -80,6 +80,34 @@ Replace `vX.Y.Z` with the release version, for example `v0.1.0`.
    ```
 
 Then run `hive` in a herdr pane to start the coordinator in that directory.
+
+### Windows
+
+Hive runs natively on Windows, without WSL. Install it with `go install`: the
+releases have no Windows archive. The home is `%USERPROFILE%\.hive`.
+
+- Git for Windows must be on your `PATH`.
+- Use PowerShell as the shell of the herdr panes. It is the default of herdr.
+  A start line of hive can be too long for `cmd.exe`.
+- Install claude with its native installer. The scripts of an npm install can
+  damage the settings that hive gives to claude. codex and pi work from npm too.
+- Run `herdr integration install codex` one time. Without it, herdr does not
+  report the session of codex, and `hive agent send` cannot reach it.
+- Save a prompt file as UTF-8. `>` of Windows PowerShell 5.1 writes UTF-16,
+  which hive refuses:
+
+  ```powershell
+  Set-Content -Encoding utf8 brief.md $brief
+  hive agent spawn --name docs --harness codex --model MODEL --prompt-file brief.md
+  ```
+
+- Windows PowerShell 5.1 removes a double quote from an argument unless a
+  backslash is before it. PowerShell 7.3 and newer keep it:
+
+  ```powershell
+  hive agent send docs 'Rename \"draft\" to \"final\"'   # 5.1
+  hive agent send docs 'Rename "draft" to "final"'       # 7.3 and newer
+  ```
 
 ## Update
 

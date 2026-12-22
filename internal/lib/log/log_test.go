@@ -37,8 +37,8 @@ func TestBodyCapsAt4096BytesAndMarksTruncated(t *testing.T) {
 		t.Errorf("event fields = %#v", event)
 	}
 	info, err := os.Stat(filepath.Join(home, "logs", "2026-01-02.jsonl"))
-	if err != nil || info.Mode().Perm() != 0o644 {
-		t.Errorf("log file mode = %v, %v; want 0644", info, err)
+	if err != nil || info.Mode().Perm() != fileMode {
+		t.Errorf("log file mode = %v, %v; want %#o", info, err, fileMode)
 	}
 }
 

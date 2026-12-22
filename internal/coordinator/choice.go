@@ -7,6 +7,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+
+	"github.com/Harrison-Blair/hive/internal/lib/store"
 )
 
 // Choice is the harness and the model of one coordinator start. Models holds
@@ -23,7 +25,7 @@ func choicePath(home string) string {
 
 // LoadChoice reads the last choice. ok is false when no choice is saved.
 func LoadChoice(home string) (choice Choice, ok bool, err error) {
-	data, err := os.ReadFile(choicePath(home))
+	data, err := store.ReadFile(choicePath(home))
 	if errors.Is(err, os.ErrNotExist) {
 		return Choice{}, false, nil
 	}
@@ -63,5 +65,5 @@ func SaveChoice(home string, choice Choice) error {
 	if err := os.WriteFile(temp, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(temp, target)
+	return store.Rename(temp, target)
 }

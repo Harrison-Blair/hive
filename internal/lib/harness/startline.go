@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/Harrison-Blair/hive/internal/guide"
 )
 
 // MaxStartLine is the most bytes of a start command line. Herdr agent.start
@@ -11,6 +13,17 @@ import (
 // line at 4095 bytes. See
 // reference/dogfood/friction/entries/resolved/agent-start-line-cut-at-4095-bytes.md.
 const MaxStartLine = 4000
+
+// startText returns the guide text as one line. On Windows it has no double
+// quote, because the launcher scripts of npm and of the Pi installer can
+// damage one.
+func startText(text string) string {
+	line := guide.OneLine(text)
+	if onWindows {
+		return strings.ReplaceAll(line, `"`, "'")
+	}
+	return line
+}
 
 // SpawnArgs builds the full argument list for agent.start. It adds the trust
 // arguments of the harness. Bare hive calls profile.Args directly, so the

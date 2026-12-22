@@ -30,5 +30,5 @@ func AtomicWrite(path string, data []byte) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	return os.Rename(temp, path)
+	return Rename(temp, path)
 }

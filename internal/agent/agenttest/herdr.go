@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Harrison-Blair/hive/internal/lib/ipc/ipctest"
 )
 
 // Request is one request that the fake received.
@@ -56,6 +58,9 @@ type Pane struct {
 	Session string
 	// PID is the process ID that pane.process_info gives for the agent.
 	PID int
+	// NoArgv makes pane.process_info give no arguments, as herdr does for a
+	// process that it cannot read.
+	NoArgv bool
 	// Output is the terminal text that pane.read gives. A read gives its
 	// last lines.
 	Output string
@@ -103,16 +108,18 @@ type Herdr struct {
 	PromptSession string
 }
 
-// NewHerdr starts a fake herdr server and sets HERDR_SOCKET_PATH.
+// NewHerdr starts a fake herdr server and sets HERDR_SOCKET_PATH. It also sets
+// a new directory for ListenClaude and ListenPi.
 func NewHerdr(t testing.TB) *Herdr {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "herdr.sock")
-	listener, err := net.Listen("unix", path)
+	listener, err := ipctest.ListenHerdr(path)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
 	fake := &Herdr{t: t, listener: listener, path: path, failures: map[string][]failure{}, before: map[string]func(){}, after: map[string]func(){}, StartStatus: "idle", WaitStatus: "idle"}
 	t.Setenv("HERDR_SOCKET_PATH", path)
+	setInboxes(t)
 	go fake.serve()
 	t.Cleanup(func() { _ = listener.Close() })
 	return fake
@@ -510,9 +517,13 @@ func (h *Herdr) dispatch(method string, params map[string]any) (any, *serverErro
 		if name == "" {
 			name = pane.Kind
 		}
+		name = processName(name)
 		if name != "" {
-			argv := append([]string{name}, pane.Args...)
-			processes = append(processes, map[string]any{"pid": pane.PID, "name": name, "argv": argv})
+			process := map[string]any{"pid": pane.PID, "name": name}
+			if !pane.NoArgv {
+				process["argv"] = append([]string{name}, pane.Args...)
+			}
+			processes = append(processes, process)
 		}
 		return map[string]any{"type": "pane_process_info", "process_info": map[string]any{
 			"pane_id": pane.ID, "shell_pid": pane.PID - 1, "foreground_process_group_id": pane.PID, "foreground_processes": processes,
@@ -736,7 +747,7 @@ func (h *Herdr) listWorktrees(cwd string) (map[string]any, []map[string]any, *se
 			}
 		}
 		for _, ws := range h.workspaces {
-			if ws.Checkout == entry["path"] {
+			if ws.Checkout == filepath.FromSlash(stringField(entry, "path")) {
 				entry["open_workspace_id"] = ws.ID
 				break
 			}
@@ -746,7 +757,7 @@ func (h *Herdr) listWorktrees(cwd string) (map[string]any, []map[string]any, *se
 	root := stringField(entries[0], "path")
 	source := map[string]any{"repo_key": root + "/.git", "repo_name": filepath.Base(root), "repo_root": root, "source_checkout_path": checkout}
 	for _, entry := range entries {
-		if entry["path"] == checkout && entry["open_workspace_id"] != nil {
+		if filepath.FromSlash(stringField(entry, "path")) == checkout && entry["open_workspace_id"] != nil {
 			source["source_workspace_id"] = entry["open_workspace_id"]
 		}
 	}

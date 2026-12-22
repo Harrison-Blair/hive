@@ -7,9 +7,10 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Harrison-Blair/hive/internal/lib/store/storetest"
 )
 
 // openStore opens a store in home and fails the test on error.
@@ -26,25 +27,7 @@ func openStore(t *testing.T, home string) *Store {
 // function releases it. The function is safe to call more than one time.
 func holdStateLock(t *testing.T, home string) func() {
 	t.Helper()
-	path := filepath.Join(home, "lock")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = file.Close()
-		t.Fatal(err)
-	}
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-			_ = file.Close()
-		})
-	}
+	return storetest.Lock(t, filepath.Join(home, "lock"))
 }
 
 func TestWriteInLockTimeout(t *testing.T) {
@@ -245,7 +228,7 @@ func TestWithLockAbandonedWaitReleases(t *testing.T) {
 	path := filepath.Join(store.home, "lock")
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		free := lockIsFree(t, path)
+		free := storetest.Free(t, path)
 		fds := openFDCount(t)
 		goroutines := runtime.NumGoroutine()
 		if free && fds == baseFDs && goroutines == baseGoroutines {
@@ -260,29 +243,4 @@ func TestWithLockAbandonedWaitReleases(t *testing.T) {
 	if ran {
 		t.Fatal("callback ran after the wait was abandoned")
 	}
-}
-
-// openFDCount counts the open descriptors of the test process.
-func openFDCount(t *testing.T) int {
-	t.Helper()
-	entries, err := os.ReadDir("/proc/self/fd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return len(entries)
-}
-
-// lockIsFree reports whether a new descriptor can take the lock at path now.
-func lockIsFree(t *testing.T, path string) bool {
-	t.Helper()
-	file, err := os.OpenFile(path, os.O_RDWR, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = file.Close() }()
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return false
-	}
-	_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-	return true
 }

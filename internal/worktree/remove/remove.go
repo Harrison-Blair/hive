@@ -282,17 +282,8 @@ func within(dir, root string) bool {
 	if dir == "" || root == "" {
 		return false
 	}
-	rel, err := filepath.Rel(resolve(root), resolve(dir))
+	rel, err := filepath.Rel(worktree.Resolve(root), worktree.Resolve(dir))
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// resolve returns path with each symlink resolved, or the clean path when it
-// cannot be resolved, for example when it does not exist.
-func resolve(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return resolved
-	}
-	return filepath.Clean(path)
 }
 
 // Text renders the effects of one remove.

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/Harrison-Blair/hive/internal/lib/paths"
 )
 
 // Resolve returns the hive home: envHome when it is not empty, otherwise
@@ -12,19 +14,20 @@ import (
 // home.
 func Resolve(envHome, cwd string) (string, error) {
 	if envHome != "" {
-		return resolvePath(envHome, cwd), nil
+		path, err := paths.Absolute(cwd, envHome)
+		if err != nil {
+			return "", fmt.Errorf("hive home: %w", err)
+		}
+		return resolvePath(path), nil
 	}
 	userHome, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("hive home: %w", err)
 	}
-	return resolvePath(filepath.Join(userHome, ".hive"), ""), nil
+	return resolvePath(filepath.Join(userHome, ".hive")), nil
 }
 
-func resolvePath(path, cwd string) string {
-	if !filepath.IsAbs(path) && cwd != "" {
-		path = filepath.Join(cwd, path)
-	}
+func resolvePath(path string) string {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return filepath.Clean(path)
