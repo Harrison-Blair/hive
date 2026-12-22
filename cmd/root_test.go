@@ -14,6 +14,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// realPath is the PATH before TestMain replaced it.
+var realPath string
+
 func TestMain(m *testing.M) {
 	for _, key := range []string{"HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH", "HIVE_HOME", "HIVE_NO_STARTUP"} {
 		if err := os.Unsetenv(key); err != nil {
@@ -42,6 +45,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
+	realPath = os.Getenv("PATH")
 	if err := os.Setenv("PATH", fakes); err != nil {
 		panic(err)
 	}

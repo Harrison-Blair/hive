@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"io"
+	"os"
 	"testing"
 	"time"
 
@@ -16,12 +17,12 @@ func TestBareHiveEndsWithTheStatusOfTheHarness(t *testing.T) {
 	newRootTestHome(t)
 	const script = "#!/bin/sh\ncase \"$1\" in\nupdate) ;;\n--list-models) echo 'provider model'; echo 'a m1' ;;\n*) exit 7 ;;\nesac\n"
 	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+realPath)
 	for _, name := range []string{"claude", "codex", "pi"} {
 		if err := ostest.Script(bin, name, script); err != nil {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("PATH", bin)
 	keys, press := io.Pipe()
 	done := make(chan struct{})
 	defer close(done)
