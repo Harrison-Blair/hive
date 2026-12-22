@@ -54,9 +54,6 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -76,9 +73,13 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # Git Bash gives its programs a privilege that reads each file, so the
+      # tests of an unreadable file need PowerShell.
       - name: Test
+        shell: pwsh
         run: |
-          go test -v ./... > "$RUNNER_TEMP/tests.txt" 2>&1 || status=$?
-          grep -Ev '^ *(=== |--- PASS|PASS$)' "$RUNNER_TEMP/tests.txt" || true
-          echo "passed: $(grep -Ec '^ *--- PASS' "$RUNNER_TEMP/tests.txt"), skipped: $(grep -Ec '^ *--- SKIP' "$RUNNER_TEMP/tests.txt")"
-          exit "${status:-0}"
+          $lines = go test -v ./... 2>&1 | ForEach-Object { "$_" }
+          $status = $LASTEXITCODE
+          $lines | Where-Object { $_ -notmatch '^ *(=== |--- PASS|PASS$)' }
+          "passed: $(@($lines -match '^ *--- PASS').Count), skipped: $(@($lines -match '^ *--- SKIP').Count)"
+          exit $status
