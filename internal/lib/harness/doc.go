@@ -5,7 +5,9 @@
 // codex.go owns the Codex profile. pi.go owns the Pi profile, and hive-inbox.ts
 // its message extension. message.go owns
 // the shared parts of message delivery: the harness process of a pane and the
-// socket write. process.go recognizes a harness process of Windows.
+// socket write. process.go recognizes a harness process of Windows,
+// and process_unix.go and process_windows.go check that the process data is
+// clear.
 // inbox_unix.go and inbox_windows.go find the inbox of a claude or pi process,
 // and claude_session.go reads the session files of claude for the Windows one.
 // codex_unix.go and codex_windows.go find the program of codex queue. models.go owns the shared parts of model discovery: the start

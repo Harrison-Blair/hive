@@ -20,10 +20,6 @@ const writeTimeout = 5 * time.Second
 // permission prompts holds a message from an unknown sender by default.
 const claudeInbound = `{"crossSessionInbound":"accept"}`
 
-// errUnclearProcess marks a process of which the arguments are missing, so
-// hive cannot tell what it runs.
-var errUnclearProcess = errors.New("the process data does not show what the pane runs")
-
 // Running reports whether pane has a process of profile among its foreground
 // processes. It does not use the agent status of herdr, which can be unknown
 // for a live harness. It fails when the process data is unclear.
@@ -35,10 +31,7 @@ func Running(ctx context.Context, profile Profile, paneID string, logger *slog.L
 	if len(processesOf(profile, info)) > 0 {
 		return true, nil
 	}
-	if slices.ContainsFunc(info.ForegroundProcesses, unclear) || onWindows && len(info.ForegroundProcesses) == 0 {
-		return false, errUnclearProcess
-	}
-	return false, nil
+	return false, checkClear(profile, info)
 }
 
 // harnessProcess returns the process of profile in the foreground group of
@@ -66,7 +59,7 @@ func harnessProcess(ctx context.Context, profile Profile, paneID string, logger 
 func processesOf(profile Profile, info herdr.ProcessInfo) []herdr.Process {
 	var found []herdr.Process
 	for _, process := range info.ForegroundProcesses {
-		if slices.Contains(profile.ProcessNames(), process.Name) || windowsProcess(profile, process) {
+		if slices.Contains(profile.ProcessNames(), process.Name) || onWindows && windowsProcess(profile, process) {
 			found = append(found, process)
 		}
 	}

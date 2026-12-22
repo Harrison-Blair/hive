@@ -3,6 +3,7 @@ package harness
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +14,10 @@ import (
 )
 
 func init() {
-	fakeScenarios["codex-queue"] = func(*fakeCLI) int {
+	fakeScenarios["codex-queue"] = func(f *fakeCLI) int {
+		// Each call adds its arguments, so a second call shows.
+		calls, _ := os.ReadFile(filepath.Join(f.dir, "calls"))
+		f.note("calls", string(calls)+strings.Join(os.Args[1:], "\x00")+"\x00")
 		fmt.Fprintln(os.Stderr, os.Getenv("HIVE_FAKE_ENV"))
 		status, _ := strconv.Atoi(os.Getenv("HIVE_FAKE_STATUS"))
 		return status
@@ -29,14 +33,15 @@ func fakeCodex(t *testing.T, out string, status int) string {
 	return installFake(t, "codex", "codex-queue")
 }
 
-// codexArgs returns the arguments of the fake codex call, or nil when hive
+// codexArgs returns the arguments of each fake codex call, or nil when hive
 // did not call it.
 func codexArgs(t *testing.T, notes string) []string {
 	t.Helper()
-	if readNote(t, notes, "pid") == "" {
+	calls := readNote(t, notes, "calls")
+	if calls == "" {
 		return nil
 	}
-	return strings.Split(readNote(t, notes, "argv"), "\x00")
+	return strings.Split(strings.TrimSuffix(calls, "\x00"), "\x00")
 }
 
 func codexPane(t *testing.T, session string) (*agenttest.Herdr, string) {

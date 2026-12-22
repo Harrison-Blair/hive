@@ -124,8 +124,9 @@ func TestDeliverLogsNoGuide(t *testing.T) {
 	if !strings.Contains(body, "pane_process_info") {
 		t.Fatalf("herdr reply = %v; want the pane.process_info reply", reply)
 	}
-	if strings.Contains(log.Text(), "secret guide") {
-		t.Fatalf("logs = %s; want no guide", log.Text())
+	// The token of the claude of agenttest on Windows is token-PID.
+	if strings.Contains(log.Text(), "secret guide") || strings.Contains(log.Text(), "token-") {
+		t.Fatalf("logs = %s; want no guide and no token", log.Text())
 	}
 	if strings.Contains(body, "argv") || strings.Contains(body, "crossSessionInbound") {
 		t.Fatalf("body = %s; want no argv", body)

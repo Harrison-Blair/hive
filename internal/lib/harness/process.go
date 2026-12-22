@@ -27,7 +27,7 @@ var nodeScripts = map[string]*regexp.Regexp{
 }
 
 // windowsProcess reports whether process is a Windows process that runs
-// profile. The names end in .exe, so no process of another system matches.
+// profile.
 func windowsProcess(profile Profile, process herdr.Process) bool {
 	name := strings.ToLower(process.Name)
 	switch name {
@@ -57,11 +57,4 @@ func firstOperand(argv []string) string {
 		}
 	}
 	return ""
-}
-
-// unclear reports whether process can run a harness but shows no arguments,
-// for example because herdr could not read them.
-func unclear(process herdr.Process) bool {
-	name := strings.ToLower(process.Name)
-	return (name == nodeProcess || name == cmdProcess) && len(process.Argv) == 0
 }

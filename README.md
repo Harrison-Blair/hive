@@ -91,6 +91,8 @@ releases have no Windows archive. The home is `%USERPROFILE%\.hive`.
   A start line of hive can be too long for `cmd.exe`.
 - Install claude with its native installer. The scripts of an npm install can
   damage the settings that hive gives to claude. codex and pi work from npm too.
+- codex and pi from npm start through a PowerShell script. When your execution
+  policy blocks it, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - Run `herdr integration install codex` one time. Without it, herdr does not
   report the session of codex, and `hive agent send` cannot reach it.
 - Save a prompt file as UTF-8. `>` of Windows PowerShell 5.1 writes UTF-16,

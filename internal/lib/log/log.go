@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -185,12 +186,16 @@ func (w *Writer) Close() error {
 // from os.Root can be removed while it is open, and one from os.OpenFile
 // cannot.
 func openDaily(dir, name string) (*os.File, error) {
+	const flags = os.O_APPEND | os.O_CREATE | os.O_WRONLY
+	if runtime.GOOS != "windows" {
+		return os.OpenFile(filepath.Join(dir, name), flags, 0o644)
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return root.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	return root.OpenFile(name, flags, 0o644)
 }
 
 func checkStaticLogPath(home, date string) error {

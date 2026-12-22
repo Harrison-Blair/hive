@@ -3,11 +3,11 @@ package harness
 import (
 	"testing"
 
-	"github.com/Harrison-Blair/hive/internal/agent/agenttest"
+	"github.com/Harrison-Blair/hive/internal/lib/herdr"
 )
 
 // The names and the arguments that herdr 0.9.5 gives for a Windows pane.
-func TestRunningKnowsTheWindowsProcesses(t *testing.T) {
+func TestWindowsProcessKnowsEachHarness(t *testing.T) {
 	const npm = `C:\Users\u\AppData\Roaming\npm\node_modules\`
 	cases := []struct {
 		name, process string
@@ -33,31 +33,13 @@ func TestRunningKnowsTheWindowsProcesses(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fake := agenttest.NewHerdr(t)
-			_, pane := fake.AddWorkspace("w", "", false)
-			fake.SetProcess(pane.ID, tc.process)
-			fake.SetArgs(pane.ID, tc.args)
+			process := herdr.Process{PID: 1, Name: tc.process, Argv: append([]string{tc.process}, tc.args...)}
 			for _, kind := range []string{"claude", "codex", "pi"} {
 				profile, _ := Lookup(kind)
-				if got, err := Running(deliverCtx(t), profile, pane.ID, nil); err != nil || got != (kind == tc.kind) {
-					t.Errorf("Running(%s) = %v, %v; want %v", kind, got, err, kind == tc.kind)
+				if got := windowsProcess(profile, process); got != (kind == tc.kind) {
+					t.Errorf("windowsProcess(%s) = %v; want %v", kind, got, kind == tc.kind)
 				}
 			}
 		})
-	}
-}
-
-// A node or a cmd with no arguments can be an agent, so Running must not say
-// that the agent ended.
-func TestRunningFailsForUnclearProcessData(t *testing.T) {
-	for _, process := range []string{"node.exe", "cmd.exe"} {
-		fake := agenttest.NewHerdr(t)
-		_, pane := fake.AddWorkspace("w", "", false)
-		fake.SetProcess(pane.ID, process)
-		pane.NoArgv = true
-		profile, _ := Lookup("codex")
-		if running, err := Running(deliverCtx(t), profile, pane.ID, nil); err == nil {
-			t.Errorf("%s: Running = %v, nil; want an error", process, running)
-		}
 	}
 }
