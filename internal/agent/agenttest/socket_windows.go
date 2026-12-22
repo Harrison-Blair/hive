@@ -54,5 +54,8 @@ func processName(name string) string {
 	if name == "" {
 		return "pwsh.exe"
 	}
-	return strings.TrimSuffix(name, ".exe") + ".exe"
+	if strings.EqualFold(filepath.Ext(name), ".exe") {
+		return name
+	}
+	return name + ".exe"
 }

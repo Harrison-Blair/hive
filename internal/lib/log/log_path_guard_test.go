@@ -159,7 +159,12 @@ func TestStaticLogPathRejectsNonRegularDailyPaths(t *testing.T) {
 }
 
 func TestStaticLogPathRejectsDailySocket(t *testing.T) {
-	home := t.TempDir()
+	// t.TempDir can be too long for the path of a socket.
+	home, err := os.MkdirTemp("", "hive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	logs := filepath.Join(home, "logs")
 	if err := os.MkdirAll(logs, 0o755); err != nil {
 		t.Fatal(err)

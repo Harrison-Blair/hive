@@ -3,6 +3,8 @@ package home
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/Harrison-Blair/hive/internal/lib/ostest"
@@ -59,7 +61,12 @@ func TestResolveRelativeEnvHomeAgainstWorkingDirectory(t *testing.T) {
 func TestResolveDoesNotTrimEnvHomeValue(t *testing.T) {
 	cwd := t.TempDir()
 	got, err := Resolve(" env home ", cwd)
-	if want := filepath.Join(cwd, " env home "); err != nil || got != want {
+	want := filepath.Join(cwd, " env home ")
+	if runtime.GOOS == "windows" {
+		// Windows has no file name that ends in a space.
+		want = strings.TrimRight(want, " ")
+	}
+	if err != nil || got != want {
 		t.Fatalf("Resolve() = %q, %v; want %q", got, err, want)
 	}
 }

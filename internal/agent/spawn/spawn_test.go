@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -690,7 +691,10 @@ func TestSpawnLimitsTheStartLine(t *testing.T) {
 }
 
 func TestSpawnCountsCodexOverrides(t *testing.T) {
-	const line = `codex '--no-daemon' '--dangerously-bypass-approvals-and-sandbox' '--model' '' '-c' 'check_for_update_on_startup=false' '-c' 'developer_instructions="guide"'`
+	line := `codex '--no-daemon' '--dangerously-bypass-approvals-and-sandbox' '--model' '' '-c' 'check_for_update_on_startup=false' '-c' 'developer_instructions="guide"'`
+	if runtime.GOOS == "windows" {
+		line = strings.ReplaceAll(line, `"`, "")
+	}
 	fake := agenttest.NewHerdr(t)
 	home := agenttest.Home(t)
 	_, caller := fake.AddWorkspace("mine", "", false)

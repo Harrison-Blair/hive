@@ -470,7 +470,7 @@ func (h *Herdr) dispatch(method string, params map[string]any) (any, *serverErro
 			return nil, &serverError{"linked_worktree_source", "start from repo parent workspace"}
 		}
 		for _, entry := range entries {
-			if entry["path"] != text("path") {
+			if canonical(stringField(entry, "path")) != canonical(text("path")) {
 				continue
 			}
 			ws := h.workspace(stringField(entry, "open_workspace_id"))
@@ -747,7 +747,7 @@ func (h *Herdr) listWorktrees(cwd string) (map[string]any, []map[string]any, *se
 			}
 		}
 		for _, ws := range h.workspaces {
-			if ws.Checkout == filepath.FromSlash(stringField(entry, "path")) {
+			if canonical(ws.Checkout) == canonical(stringField(entry, "path")) {
 				entry["open_workspace_id"] = ws.ID
 				break
 			}
@@ -757,11 +757,20 @@ func (h *Herdr) listWorktrees(cwd string) (map[string]any, []map[string]any, *se
 	root := stringField(entries[0], "path")
 	source := map[string]any{"repo_key": root + "/.git", "repo_name": filepath.Base(root), "repo_root": root, "source_checkout_path": checkout}
 	for _, entry := range entries {
-		if filepath.FromSlash(stringField(entry, "path")) == checkout && entry["open_workspace_id"] != nil {
+		if stringField(entry, "path") == checkout && entry["open_workspace_id"] != nil {
 			source["source_workspace_id"] = entry["open_workspace_id"]
 		}
 	}
 	return source, entries, nil
+}
+
+// canonical returns the form of path that herdr compares: with each symlink
+// resolved, and on Windows with backslashes and long names.
+func canonical(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return filepath.Clean(path)
 }
 
 func stringField(fields map[string]any, key string) string {

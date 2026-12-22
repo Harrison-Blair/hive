@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,6 +63,16 @@ func wantLog(t *testing.T, got string, parts ...string) {
 			t.Fatalf("missing %q in logs:\n%s", part, got)
 		}
 	}
+}
+
+// inJSON returns path as a JSON log line shows it.
+func inJSON(t *testing.T, path string) string {
+	t.Helper()
+	data, err := json.Marshal(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func TestGraphLogsRefreshes(t *testing.T) {
@@ -392,15 +403,16 @@ func TestGraphLogsIndependentGitRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	wantLog(t, refresh(nil), "WARN", first, second)
+	firstLogged, secondLogged := inJSON(t, first), inJSON(t, second)
+	wantLog(t, refresh(nil), "WARN", firstLogged, secondLogged)
 	if err := exec.Command("git", "-C", first, "config", "--unset", "core.fsync").Run(); err != nil {
 		t.Fatal(err)
 	}
 	tick := clockMsg(clock)
-	wantLog(t, refresh(tick), "agent list", "WARN", first, second, `"recovered":true`)
+	wantLog(t, refresh(tick), "agent list", "WARN", firstLogged, secondLogged, `"recovered":true`)
 	got := refresh(tick)
-	wantLog(t, got, "WARN", second)
-	if strings.Contains(got, first) || strings.Contains(got, "graph refresh") {
+	wantLog(t, got, "WARN", secondLogged)
+	if strings.Contains(got, firstLogged) || strings.Contains(got, "graph refresh") {
 		t.Fatalf("repeated Git recovery:\n%s", got)
 	}
 }
