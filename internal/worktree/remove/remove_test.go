@@ -279,6 +279,8 @@ func TestRemoveReportsTheClosedWorkspaceWhenGitFails(t *testing.T) {
 // that the checkout is whole, and that a second remove clears the record when
 // nothing is at the path.
 func TestRemoveIsPartialWhenGitStopsPartWay(t *testing.T) {
+	// The test reads the error text of git.
+	t.Setenv("LC_ALL", "C")
 	for _, open := range []bool{false, true} {
 		t.Run(fmt.Sprintf("open workspace %t", open), func(t *testing.T) {
 			fake, home, repo, checkout := made(t)
@@ -303,7 +305,7 @@ func TestRemoveIsPartialWhenGitStopsPartWay(t *testing.T) {
 				"failed to delete",
 				"files of the checkout can be gone",
 				"check what is left at " + checkout.Path + " before you delete it",
-				"run hive worktree remove feat again when nothing is at that path",
+				"run the same command again when nothing is at that path",
 			} {
 				if !strings.Contains(message, part) {
 					t.Errorf("error = %q; want it to contain %q", message, part)

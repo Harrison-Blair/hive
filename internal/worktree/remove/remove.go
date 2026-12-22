@@ -94,7 +94,7 @@ func run(ctx context.Context, home string, options Options, logger *slog.Logger)
 	}
 
 	// The workspaces close first. A failure after a close and before git
-	// deletes a file keeps the checkout, so a second remove finds it and
+	// starts the removal keeps the checkout, so a second remove finds it and
 	// finishes. A checkout removed first would leave a workspace that hive
 	// can no longer find.
 	effects := []output.Effect{}
@@ -123,7 +123,7 @@ func run(ctx context.Context, home string, options Options, logger *slog.Logger)
 		// status can come from a delete that stopped part way.
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() != 128 {
-			message += fmt.Sprintf("; files of the checkout can be gone: check what is left at %s before you delete it, and run hive worktree remove %s again when nothing is at that path", checkout.Path, checkout.Branch)
+			message += fmt.Sprintf("; files of the checkout can be gone: check what is left at %s before you delete it, and run the same command again when nothing is at that path", checkout.Path)
 			if len(workspaces) > 0 {
 				message += "; closed workspaces " + strings.Join(workspaces, ", ")
 			}
