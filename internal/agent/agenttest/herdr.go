@@ -730,7 +730,9 @@ func (h *Herdr) listWorktrees(cwd string) (map[string]any, []map[string]any, *se
 	if err != nil {
 		return nil, nil, &serverError{"not_git_worktree", cwd + " is not inside a git work tree"}
 	}
-	checkout := strings.TrimSpace(string(out))
+	// herdr finds a root by itself, with the separators of the system. The
+	// entries keep the path that git prints.
+	checkout := filepath.FromSlash(strings.TrimSpace(string(out)))
 	out, err = exec.Command("git", "-C", cwd, "worktree", "list", "--porcelain").Output()
 	if err != nil {
 		return nil, nil, &serverError{"worktree_list_failed", err.Error()}
@@ -754,10 +756,10 @@ func (h *Herdr) listWorktrees(cwd string) (map[string]any, []map[string]any, *se
 		}
 		entries = append(entries, entry)
 	}
-	root := stringField(entries[0], "path")
+	root := filepath.FromSlash(stringField(entries[0], "path"))
 	source := map[string]any{"repo_key": root + "/.git", "repo_name": filepath.Base(root), "repo_root": root, "source_checkout_path": checkout}
 	for _, entry := range entries {
-		if stringField(entry, "path") == checkout && entry["open_workspace_id"] != nil {
+		if filepath.FromSlash(stringField(entry, "path")) == checkout && entry["open_workspace_id"] != nil {
 			source["source_workspace_id"] = entry["open_workspace_id"]
 		}
 	}
